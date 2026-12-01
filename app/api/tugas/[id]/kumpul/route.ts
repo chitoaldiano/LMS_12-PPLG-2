@@ -17,16 +17,26 @@ export async function POST(request: Request, { params }: Params) {
     if (!tugas) {
       return Response.json({ success: false, message: "Tugas tidak ditemukan" }, { status: 404 });
     }
+    const tipeValid: "link" | "pdf" | "foto" =
+      tipe === "pdf" ? "pdf" : tipe === "foto" ? "foto" : "link";
+
+    if (tipeValid === "pdf" && typeof fileUrl === "string" && !fileUrl.startsWith("data:application/pdf")) {
+      return Response.json({ success: false, message: "File harus berformat PDF" }, { status: 400 });
+    }
+    if (tipeValid === "foto" && typeof fileUrl === "string" && !fileUrl.startsWith("data:image/")) {
+      return Response.json({ success: false, message: "File foto harus berupa gambar yang valid" }, { status: 400 });
+    }
+
     const data = {
       fileUrl,
       namaFile: namaFile || null,
-      tipe: tipe === "pdf" ? "pdf" : "link",
+      tipe: tipeValid,
     };
     const ada = tugas.submissions.find((s: any) => String(s.siswa) === siswaId);
     if (ada) {
       ada.fileUrl = data.fileUrl;
       ada.namaFile = data.namaFile;
-      ada.tipe = data.tipe as "link" | "pdf";
+      ada.tipe = data.tipe;
       ada.waktuKumpul = new Date();
     } else {
       tugas.submissions.push({ siswa: siswaId, ...data } as any);

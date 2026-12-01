@@ -35,7 +35,30 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     await connectDB();
-    const baru = await Tugas.create(await request.json());
+    const body = await request.json();
+    const deskripsi = typeof body?.deskripsi === "string" ? body.deskripsi.trim() : "";
+    const fileUrl = typeof body?.fileUrl === "string" ? body.fileUrl.trim() : "";
+
+    if (!deskripsi && !fileUrl) {
+      return Response.json(
+        { success: false, message: "Isi deskripsi tugas atau unggah file PDF tugas terlebih dahulu" },
+        { status: 400 }
+      );
+    }
+
+    if (fileUrl && !fileUrl.startsWith("data:application/pdf") && !/^https?:\/\//i.test(fileUrl)) {
+      return Response.json(
+        { success: false, message: "Lampiran tugas guru harus berupa file PDF yang valid" },
+        { status: 400 }
+      );
+    }
+
+    const baru = await Tugas.create({
+      ...body,
+      deskripsi,
+      fileUrl: fileUrl || null,
+      namaFile: fileUrl ? body?.namaFile || "tugas.pdf" : null,
+    });
     return Response.json({ success: true, data: baru }, { status: 201 });
   } catch (error: any) {
     return Response.json({ success: false, message: error.message }, { status: 400 });

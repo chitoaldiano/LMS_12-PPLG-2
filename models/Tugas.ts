@@ -7,7 +7,7 @@ export interface ITugasSubmission {
   siswa: Types.ObjectId;
   fileUrl: string;
   namaFile?: string | null;
-  tipe: "link" | "pdf";
+  tipe: "link" | "pdf" | "foto";
   waktuKumpul: Date;
   nilai?: number | null;
 }
@@ -15,6 +15,8 @@ export interface ITugasSubmission {
 export interface ITugas extends Document {
   judul: string;
   deskripsi?: string;
+  fileUrl?: string | null;
+  namaFile?: string | null;
   mataPelajaran: string;
   kelas: string;
   guru: Types.ObjectId;
@@ -30,6 +32,14 @@ const TugasSchema = new Schema<ITugas>(
     },
     deskripsi: {
       type: String,
+    },
+    fileUrl: {
+      type: String,
+      default: null, // data URI base64 PDF lampiran tugas dari guru (opsional)
+    },
+    namaFile: {
+      type: String,
+      default: null,
     },
     mataPelajaran: {
       type: String,
@@ -54,7 +64,7 @@ const TugasSchema = new Schema<ITugas>(
         siswa: { type: Schema.Types.ObjectId, ref: "User" },
         fileUrl: { type: String, required: true }, // link, atau data URI base64 kalau upload PDF
         namaFile: { type: String, default: null }, // nama file asli kalau upload PDF
-        tipe: { type: String, enum: ["link", "pdf"], default: "link" },
+        tipe: { type: String, enum: ["link", "pdf", "foto"], default: "link" },
         waktuKumpul: { type: Date, default: Date.now },
         nilai: { type: Number, default: null },
       },

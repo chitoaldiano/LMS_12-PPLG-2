@@ -4,6 +4,7 @@ import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import ThemeToggle from "@/components/ThemeToggle";
 import { unduhFileDariApi } from "@/lib/downloadFile";
+import { bacaPdfKeDataUrl, bukaLampiranDataUrl } from "@/lib/fileUpload";
 import type {
   UserItem,
   MateriItem,
@@ -288,24 +289,62 @@ export default function GuruDashboard() {
 
   // ===================== TUGAS =====================
   const [showTugasForm, setShowTugasForm] = useState(false);
-  const [tugasForm, setTugasForm] = useState({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", deadline: "" });
+  const [tugasForm, setTugasForm] = useState({
+    judul: "",
+    deskripsi: "",
+    fileUrl: "",
+    namaFile: "",
+    mataPelajaran: "",
+    kelas: "",
+    deadline: "",
+  });
   const [savingTugas, setSavingTugas] = useState(false);
   const [pesanTugas, setPesanTugas] = useState("");
+  const [previewFotoTugas, setPreviewFotoTugas] = useState<{ url: string; nama: string } | null>(null);
+
+  async function pilihFileTugas(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await bacaPdfKeDataUrl(file);
+      setTugasForm((f) => ({ ...f, fileUrl: dataUrl, namaFile: file.name }));
+      setPesanTugas("");
+    } catch (err: unknown) {
+      setPesanTugas(err instanceof Error ? err.message : "Gagal membaca file PDF");
+    }
+  }
 
   async function simpanTugas() {
     if (!user) return;
     if (!tugasForm.judul || !tugasForm.mataPelajaran || !tugasForm.kelas || !tugasForm.deadline) {
       return setPesanTugas("Judul, mata pelajaran, kelas, dan deadline wajib diisi");
     }
+    if (!tugasForm.deskripsi.trim() && !tugasForm.fileUrl) {
+      return setPesanTugas("Isi deskripsi tugas atau unggah file PDF tugas");
+    }
     setSavingTugas(true);
     const r = await fetch("/api/tugas", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...tugasForm, deadline: new Date(tugasForm.deadline).toISOString(), guru: user._id }),
+      body: JSON.stringify({
+        ...tugasForm,
+        fileUrl: tugasForm.fileUrl || null,
+        namaFile: tugasForm.fileUrl ? tugasForm.namaFile || "tugas.pdf" : null,
+        deadline: new Date(tugasForm.deadline).toISOString(),
+        guru: user._id,
+      }),
     }).then((x) => x.json());
     setSavingTugas(false);
     if (r.success) {
-      setTugasForm({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", deadline: "" });
+      setTugasForm({
+        judul: "",
+        deskripsi: "",
+        fileUrl: "",
+        namaFile: "",
+        mataPelajaran: "",
+        kelas: "",
+        deadline: "",
+      });
       setShowTugasForm(false);
       setPesanTugas("");
       muat(user);
@@ -1480,8 +1519,19 @@ export default function GuruDashboard() {
                   </button>
                 }
               >
-                <div className="px-6 py-3.5 border-b border-[#F0DCE8] bg-[#FFF9FC] text-xs font-semibold text-[#81506F]">
-                  Kelas {detailTugas.kelas} &middot; {detailTugas.mataPelajaran} &middot; Deadline: {fmtJam(detailTugas.deadline)}
+                <div className="px-6 py-3.5 border-b border-[#F0DCE8] bg-[#FFF9FC] flex items-center justify-between gap-3 flex-wrap text-xs font-semibold text-[#81506F]">
+                  <span>
+                    Kelas {detailTugas.kelas} &middot; {detailTugas.mataPelajaran} &middot; Deadline: {fmtJam(detailTugas.deadline)}
+                  </span>
+                  {detailTugas.fileUrl && (
+                    <button
+                      type="button"
+                      onClick={() => bukaLampiranDataUrl(detailTugas.fileUrl!)}
+                      className="px-3 py-1 rounded-lg bg-[#FCE4F0] text-[#70295F] font-bold hover:bg-[#FAD0E4] transition cursor-pointer"
+                    >
+                      Buka PDF Soal ({detailTugas.namaFile || "PDF"})
+                    </button>
+                  )}
                 </div>
                 {(detailTugas.submissions || []).length === 0 ? (
                   <Kosong text="Belum ada siswa yang mengumpulkan tugas ini." />
@@ -1490,16 +1540,51 @@ export default function GuruDashboard() {
                     const sid = typeof s.siswa === "object" && s.siswa !== null ? s.siswa._id : String(s.siswa);
                     const namaSiswa = typeof s.siswa === "object" && s.siswa !== null ? s.siswa.nama : "Siswa";
                     const kelasSiswa = typeof s.siswa === "object" && s.siswa !== null ? s.siswa.kelas : "";
+                    const isFoto = s.tipe === "foto" || s.fileUrl?.startsWith("data:image/");
+                    const isPdf = s.tipe === "pdf" || s.fileUrl?.startsWith("data:application/pdf");
                     return (
                       <div key={sid} className="px-6 py-4 border-b border-[#F9EAF2] last:border-0 flex items-center justify-between gap-4 flex-wrap hover:bg-[#FFF7FB] transition">
-                        <div className="min-w-0">
-                          <p className="font-bold text-[#59234F]">{namaSiswa}</p>
-                          <p className="text-xs text-[#81506F] mt-0.5">
-                            {kelasSiswa ? `${kelasSiswa} · ` : ""}Dikumpulkan {fmtJam(s.waktuKumpul)} &middot;{" "}
-                            <a href={s.fileUrl} target="_blank" rel="noreferrer" className="text-[#D94383] font-semibold underline hover:text-[#70295F]">
-                              {s.tipe === "pdf" ? s.namaFile || "Lihat File PDF" : "Buka Tautan Tugas"}
-                            </a>
-                          </p>
+                        <div className="flex items-center gap-3 min-w-0">
+                          {isFoto && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewFotoTugas({ url: s.fileUrl, nama: `${namaSiswa} - ${s.namaFile || "Foto Tugas"}` })}
+                              className="w-12 h-12 rounded-xl overflow-hidden border border-[#E8D5E1] shrink-0 hover:opacity-90 transition cursor-pointer"
+                              title="Klik untuk perbesar foto"
+                            >
+                              <img src={s.fileUrl} alt={`Tugas ${namaSiswa}`} className="w-full h-full object-cover" />
+                            </button>
+                          )}
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#59234F]">{namaSiswa}</p>
+                            <p className="text-xs text-[#81506F] mt-0.5 flex items-center gap-1.5 flex-wrap">
+                              <span>
+                                {kelasSiswa ? `${kelasSiswa} · ` : ""}Dikumpulkan {fmtJam(s.waktuKumpul)}
+                              </span>
+                              <span>&middot;</span>
+                              {isFoto ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewFotoTugas({ url: s.fileUrl, nama: `${namaSiswa} - ${s.namaFile || "Foto Tugas"}` })}
+                                  className="text-[#D94383] font-semibold underline hover:text-[#70295F] cursor-pointer"
+                                >
+                                  Lihat Foto ({s.namaFile || "Foto"})
+                                </button>
+                              ) : isPdf ? (
+                                <button
+                                  type="button"
+                                  onClick={() => bukaLampiranDataUrl(s.fileUrl)}
+                                  className="text-[#D94383] font-semibold underline hover:text-[#70295F] cursor-pointer"
+                                >
+                                  {s.namaFile || "Lihat File PDF"}
+                                </button>
+                              ) : (
+                                <a href={s.fileUrl} target="_blank" rel="noreferrer" className="text-[#D94383] font-semibold underline hover:text-[#70295F]">
+                                  Buka Tautan Tugas
+                                </a>
+                              )}
+                            </p>
+                          </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <input
@@ -1518,6 +1603,34 @@ export default function GuruDashboard() {
                       </div>
                     );
                   })
+                )}
+                {previewFotoTugas && (
+                  <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+                    <div className="bg-white rounded-2xl border border-[#F0DCE8] max-w-2xl w-full overflow-hidden shadow-2xl">
+                      <div className="px-5 py-3.5 border-b border-[#F0DCE8] flex items-center justify-between gap-3">
+                        <p className="text-sm font-bold text-[#59234F] truncate">{previewFotoTugas.nama}</p>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => bukaLampiranDataUrl(previewFotoTugas.url)}
+                            className="px-3 py-1 rounded-lg bg-[#FCE4F0] text-[#70295F] text-xs font-semibold hover:bg-[#FAD0E4] cursor-pointer"
+                          >
+                            Tab Baru
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPreviewFotoTugas(null)}
+                            className="px-3 py-1 rounded-lg border border-[#E8D5E1] text-xs font-semibold text-[#59234F] hover:bg-[#FFF7FB] cursor-pointer"
+                          >
+                            Tutup
+                          </button>
+                        </div>
+                      </div>
+                      <div className="p-4 bg-[#140C13] flex items-center justify-center max-h-[75vh] overflow-auto">
+                        <img src={previewFotoTugas.url} alt={previewFotoTugas.nama} className="max-w-full max-h-[68vh] object-contain rounded-lg" />
+                      </div>
+                    </div>
+                  </div>
                 )}
               </Box>
             ) : (
@@ -1560,14 +1673,33 @@ export default function GuruDashboard() {
                         <input type="datetime-local" value={tugasForm.deadline} onChange={(e) => setTugasForm({ ...tugasForm, deadline: e.target.value })} className={inputCls} />
                       </Field>
                     </div>
-                    <Field label="Petunjuk / Deskripsi Tugas (opsional)">
+                    <Field label="Petunjuk / Deskripsi Tugas (bisa dikombinasikan dengan PDF)">
                       <textarea
                         rows={3}
-                        placeholder="Tuliskan petunjuk pengerjaan tugas untuk siswa..."
+                        placeholder="Tuliskan petunjuk atau soal tugas untuk siswa..."
                         value={tugasForm.deskripsi}
                         onChange={(e) => setTugasForm({ ...tugasForm, deskripsi: e.target.value })}
                         className={inputCls}
                       />
+                    </Field>
+                    <Field label="Upload File PDF Tugas (opsional, maks 3MB)">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <label className="flex-1 min-w-[220px] flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-dashed border-[#D9A9C4] bg-white text-sm text-[#81506F] cursor-pointer hover:border-[#A53D78] hover:bg-[#FFF7FB] transition">
+                          <span className="font-semibold text-[#59234F]">
+                            {tugasForm.namaFile || "Pilih file PDF soal / petunjuk tugas"}
+                          </span>
+                          <input type="file" accept="application/pdf" onChange={pilihFileTugas} className="hidden" />
+                        </label>
+                        {tugasForm.fileUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setTugasForm((f) => ({ ...f, fileUrl: "", namaFile: "" }))}
+                            className="px-3 py-2 rounded-xl border border-red-200 text-red-600 text-xs font-semibold hover:bg-red-50 transition cursor-pointer"
+                          >
+                            Hapus PDF
+                          </button>
+                        )}
+                      </div>
                     </Field>
                     {pesanTugas && <p className="text-xs font-semibold text-red-600">{pesanTugas}</p>}
                     <button onClick={simpanTugas} disabled={savingTugas} className={btnPrimary}>
@@ -1588,9 +1720,15 @@ export default function GuruDashboard() {
                         <p className="text-xs text-[#81506F] mt-0.5">
                           {t.kelas} &middot; Deadline: {fmtJam(t.deadline)} &middot;{" "}
                           <span className="font-semibold text-[#D94383]">{t.jumlahKumpul || 0} terkumpul</span>
+                          {t.fileUrl && " · Ada Lampiran PDF"}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
+                        {t.fileUrl && (
+                          <button type="button" onClick={() => bukaLampiranDataUrl(t.fileUrl!)} className={btnGhost}>
+                            Buka PDF
+                          </button>
+                        )}
                         <button onClick={() => lihatTugas(t)} className={btnGhost}>
                           Lihat & Nilai
                         </button>

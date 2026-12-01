@@ -3,6 +3,7 @@
 import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import ThemeToggle from "@/components/ThemeToggle";
+import { bacaPdfKeDataUrl, bukaLampiranDataUrl, kompresGambarKeDataUrl } from "@/lib/fileUpload";
 import type {
   UserItem,
   MateriItem,
@@ -103,8 +104,12 @@ export default function SiswaDashboard() {
   const [pengumuman, setPengumuman] = useState<PengumumanItem[]>([]);
   const [links, setLinks] = useState<Record<string, string>>({});
   const [pesan, setPesan] = useState<Record<string, string>>({});
-  const [mode, setMode] = useState<Record<string, "link" | "pdf">>({});
-  const [fileTerpilih, setFileTerpilih] = useState<Record<string, { dataUrl: string; namaFile: string } | null>>({});
+  const [mode, setMode] = useState<Record<string, "link" | "pdf" | "foto">>({});
+  const [fileTerpilih, setFileTerpilih] = useState<
+    Record<string, { dataUrl: string; namaFile: string; tipe: "pdf" | "foto" } | null>
+  >({});
+  const [previewTugasPdf, setPreviewTugasPdf] = useState<string | null>(null);
+  const [previewFotoSiswa, setPreviewFotoSiswa] = useState<{ url: string; nama: string } | null>(null);
 
   // ==== Kuis / Ujian Online ====
   const [kuisList, setKuisList] = useState<KuisItem[]>([]);
@@ -196,36 +201,47 @@ export default function SiswaDashboard() {
     setLoading(false);
   }
 
-  function pilihFile(t: TugasItem, e: ChangeEvent<HTMLInputElement>) {
+  async function pilihFile(t: TugasItem, e: ChangeEvent<HTMLInputElement>, targetTipe: "pdf" | "foto") {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    if (file.type !== "application/pdf") {
-      setPesan((prev) => ({ ...prev, [t._id]: "File harus berformat PDF" }));
-      return;
+    try {
+      const dataUrl =
+        targetTipe === "pdf"
+          ? await bacaPdfKeDataUrl(file)
+          : await kompresGambarKeDataUrl(file);
+      setFileTerpilih((prev) => ({
+        ...prev,
+        [t._id]: { dataUrl, namaFile: file.name, tipe: targetTipe },
+      }));
+      setPesan((prev) => ({ ...prev, [t._id]: "" }));
+    } catch (err: unknown) {
+      setPesan((prev) => ({
+        ...prev,
+        [t._id]: err instanceof Error ? err.message : "Gagal memproses file",
+      }));
     }
-    if (file.size > 10 * 1024 * 1024) {
-      setPesan((prev) => ({ ...prev, [t._id]: "Ukuran PDF maksimal 10MB" }));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setFileTerpilih((prev) => ({ ...prev, [t._id]: { dataUrl: reader.result as string, namaFile: file.name } }));
-        setPesan((prev) => ({ ...prev, [t._id]: "" }));
-      }
-    };
-    reader.readAsDataURL(file);
   }
 
   async function kumpul(t: TugasItem) {
     if (!user) return;
     const modeAktif = mode[t._id] || "link";
-    let payload: { siswaId: string; fileUrl: string; namaFile?: string; tipe: "link" | "pdf" };
+    let payload: { siswaId: string; fileUrl: string; namaFile?: string; tipe: "link" | "pdf" | "foto" };
 
-    if (modeAktif === "pdf") {
+    if (modeAktif === "pdf" || modeAktif === "foto") {
       const dipilih = fileTerpilih[t._id];
-      if (!dipilih) return setPesan((prev) => ({ ...prev, [t._id]: "Pilih file PDF dulu" }));
-      payload = { siswaId: user._id, fileUrl: dipilih.dataUrl, namaFile: dipilih.namaFile, tipe: "pdf" };
+      if (!dipilih || dipilih.tipe !== modeAktif) {
+        return setPesan((prev) => ({
+          ...prev,
+          [t._id]: modeAktif === "pdf" ? "Pilih file PDF dulu" : "Pilih foto dari galeri atau kamera dulu",
+        }));
+      }
+      payload = {
+        siswaId: user._id,
+        fileUrl: dipilih.dataUrl,
+        namaFile: dipilih.namaFile,
+        tipe: modeAktif,
+      };
     } else {
       const fileUrl = (links[t._id] || "").trim();
       if (!fileUrl) return setPesan((prev) => ({ ...prev, [t._id]: "Isi link tugas dulu" }));
@@ -837,44 +853,117 @@ export default function SiswaDashboard() {
                       <p className="text-xs text-[#B596AA] mt-0.5">
                         {t.mataPelajaran} &middot; Deadline {fmt(t.deadline)}
                       </p>
-                      {t.deskripsi && <p className="text-sm text-[#8B6B82] mt-2">{t.deskripsi}</p>}
+                      {t.deskripsi && <p className="text-sm text-[#8B6B82] mt-2 whitespace-pre-line">{t.deskripsi}</p>}
                     </div>
                     <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${badge[1]}`}>{badge[0]}</span>
                   </div>
+                  {t.fileUrl && (
+                    <div className="mt-3 p-3 rounded-xl bg-[#FFF7FB] border border-[#F0DCE8] flex items-center justify-between gap-3 flex-wrap">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#59234F] truncate">
+                          Lampiran Soal PDF: {t.namaFile || "tugas.pdf"}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewTugasPdf(previewTugasPdf === t._id ? null : t._id)}
+                          className="px-3 py-1.5 rounded-lg border border-[#E8C9DA] text-[#59234F] text-xs font-semibold hover:bg-white transition cursor-pointer"
+                        >
+                          {previewTugasPdf === t._id ? "Tutup Pratinjau" : "Pratinjau PDF"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => bukaLampiranDataUrl(t.fileUrl!)}
+                          className="px-3 py-1.5 rounded-lg bg-[#59234F] text-white text-xs font-semibold hover:bg-[#D85A93] hover:text-[#59234F] transition cursor-pointer"
+                        >
+                          Buka PDF
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {previewTugasPdf === t._id && t.fileUrl && (
+                    <div className="mt-3">
+                      <iframe
+                        src={t.fileUrl}
+                        className="w-full h-[420px] rounded-xl border border-[#F0DCE8]"
+                        title={t.namaFile || t.judul}
+                      />
+                    </div>
+                  )}
                   {t.pengumpulan?.nilai != null && (
                     <p className="text-sm text-[#59234F] mt-2">Nilai: <strong>{t.pengumpulan.nilai}</strong></p>
                   )}
 
                   {t.pengumpulan && (
-                    <p className="text-xs text-[#8B6B82] mt-2">
-                      Terkumpul:{" "}
-                      <a href={t.pengumpulan.fileUrl} target="_blank" rel="noreferrer" className="text-[#59234F] font-medium underline">
-                        {t.pengumpulan.tipe === "pdf" ? t.pengumpulan.namaFile || "Lihat PDF" : "Lihat link"}
-                      </a>
-                    </p>
+                    <div className="text-xs text-[#8B6B82] mt-2 flex items-center gap-2 flex-wrap">
+                      <span>Terkumpul:</span>
+                      {t.pengumpulan.tipe === "foto" || t.pengumpulan.fileUrl?.startsWith("data:image/") ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewFotoSiswa({
+                              url: t.pengumpulan!.fileUrl,
+                              nama: t.pengumpulan!.namaFile || "Foto Tugas",
+                            })
+                          }
+                          className="inline-flex items-center gap-2 text-[#59234F] font-medium underline cursor-pointer"
+                        >
+                          <img
+                            src={t.pengumpulan.fileUrl}
+                            alt="Hasil tugas"
+                            className="w-8 h-8 rounded object-cover border border-[#E8C9DA]"
+                          />
+                          <span>{t.pengumpulan.namaFile || "Lihat Foto"}</span>
+                        </button>
+                      ) : t.pengumpulan.tipe === "pdf" || t.pengumpulan.fileUrl?.startsWith("data:application/pdf") ? (
+                        <button
+                          type="button"
+                          onClick={() => bukaLampiranDataUrl(t.pengumpulan!.fileUrl)}
+                          className="text-[#59234F] font-medium underline cursor-pointer"
+                        >
+                          {t.pengumpulan.namaFile || "Lihat PDF"}
+                        </button>
+                      ) : (
+                        <a href={t.pengumpulan.fileUrl} target="_blank" rel="noreferrer" className="text-[#59234F] font-medium underline">
+                          Lihat link
+                        </a>
+                      )}
+                    </div>
                   )}
 
                   <div className="mt-3">
-                    <div className="flex gap-1 mb-2">
+                    <div className="flex gap-1 mb-2 flex-wrap">
                       <button
+                        type="button"
                         onClick={() => setMode({ ...mode, [t._id]: "link" })}
-                        className={`px-3 py-1 rounded-md text-xs font-medium transition ${
+                        className={`px-3 py-1.5 rounded-md text-xs font-medium transition cursor-pointer ${
                           (mode[t._id] || "link") === "link" ? "bg-[#59234F] text-white" : "bg-[#FFF7FB] text-[#8B6B82]"
                         }`}
                       >
                         Link
                       </button>
                       <button
+                        type="button"
                         onClick={() => setMode({ ...mode, [t._id]: "pdf" })}
-                        className={`px-3 py-1 rounded-md text-xs font-medium transition ${
+                        className={`px-3 py-1.5 rounded-md text-xs font-medium transition cursor-pointer ${
                           mode[t._id] === "pdf" ? "bg-[#59234F] text-white" : "bg-[#FFF7FB] text-[#8B6B82]"
                         }`}
                       >
                         Upload PDF
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setMode({ ...mode, [t._id]: "foto" })}
+                        className={`px-3 py-1.5 rounded-md text-xs font-medium transition cursor-pointer ${
+                          mode[t._id] === "foto" ? "bg-[#59234F] text-white" : "bg-[#FFF7FB] text-[#8B6B82]"
+                        }`}
+                      >
+                        Foto / Galeri
+                      </button>
                     </div>
 
-                    <div className="flex gap-2 flex-wrap">
+                    <div className="flex gap-2 flex-wrap items-start">
                       {(mode[t._id] || "link") === "link" ? (
                         <input
                           placeholder="Tempel link tugas (Google Drive, dll)"
@@ -882,13 +971,58 @@ export default function SiswaDashboard() {
                           onChange={(e) => setLinks({ ...links, [t._id]: e.target.value })}
                           className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-[#E8C9DA] text-sm focus:outline-none focus:ring-2 focus:ring-[#D85A93]"
                         />
-                      ) : (
+                      ) : mode[t._id] === "pdf" ? (
                         <label className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-dashed border-[#E8C9DA] text-sm text-[#8B6B82] cursor-pointer hover:bg-[#FFF7FB] transition">
-                          {fileTerpilih[t._id]?.namaFile || "Pilih file PDF (maks 10MB)"}
-                          <input type="file" accept="application/pdf" onChange={(e) => pilihFile(t, e)} className="hidden" />
+                          {fileTerpilih[t._id]?.tipe === "pdf"
+                            ? fileTerpilih[t._id]?.namaFile
+                            : "Pilih file PDF (maks 3MB)"}
+                          <input type="file" accept="application/pdf" onChange={(e) => pilihFile(t, e, "pdf")} className="hidden" />
                         </label>
+                      ) : (
+                        <div className="flex-1 min-w-[220px] space-y-2">
+                          <div className="flex gap-2 flex-wrap">
+                            <label className="flex-1 min-w-[140px] text-center px-3 py-2 rounded-lg border border-dashed border-[#E8C9DA] text-xs sm:text-sm font-medium text-[#59234F] cursor-pointer hover:bg-[#FFF7FB] transition">
+                              Pilih dari Galeri
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={(e) => pilihFile(t, e, "foto")}
+                                className="hidden"
+                              />
+                            </label>
+                            <label className="flex-1 min-w-[140px] text-center px-3 py-2 rounded-lg border border-[#E8C9DA] bg-[#FFF7FB] text-xs sm:text-sm font-medium text-[#59234F] cursor-pointer hover:bg-[#FCE4F0] transition">
+                              Ambil Foto (Kamera)
+                              <input
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                onChange={(e) => pilihFile(t, e, "foto")}
+                                className="hidden"
+                              />
+                            </label>
+                          </div>
+                          {fileTerpilih[t._id]?.tipe === "foto" && (
+                            <div className="flex items-center gap-2.5 p-2 rounded-xl border border-[#F0DCE8] bg-[#FFF9FC]">
+                              <img
+                                src={fileTerpilih[t._id]!.dataUrl}
+                                alt="Pratinjau foto tugas"
+                                className="w-12 h-12 rounded-lg object-cover border border-[#E8C9DA] shrink-0"
+                              />
+                              <span className="text-xs text-[#59234F] font-medium truncate flex-1">
+                                {fileTerpilih[t._id]!.namaFile}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setFileTerpilih((prev) => ({ ...prev, [t._id]: null }))}
+                                className="text-xs text-red-600 font-semibold px-2 py-1 hover:bg-red-50 rounded-lg shrink-0 cursor-pointer"
+                              >
+                                Hapus
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       )}
-                      <button onClick={() => kumpul(t)} className="px-4 py-2 rounded-lg bg-[#59234F] text-white text-sm font-medium hover:bg-[#D85A93] hover:text-[#59234F] transition">
+                      <button onClick={() => kumpul(t)} className="px-4 py-2 rounded-lg bg-[#59234F] text-white text-sm font-medium hover:bg-[#D85A93] hover:text-[#59234F] transition cursor-pointer">
                         {t.pengumpulan ? "Kirim ulang" : "Kumpulkan"}
                       </button>
                     </div>
@@ -897,6 +1031,34 @@ export default function SiswaDashboard() {
                 </div>
               );
             })}
+            {previewFotoSiswa && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+                <div className="bg-white rounded-2xl border border-[#F0DCE8] max-w-2xl w-full overflow-hidden shadow-2xl">
+                  <div className="px-5 py-3.5 border-b border-[#F0DCE8] flex items-center justify-between gap-3">
+                    <p className="text-sm font-bold text-[#59234F] truncate">{previewFotoSiswa.nama}</p>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => bukaLampiranDataUrl(previewFotoSiswa.url)}
+                        className="px-3 py-1 rounded-lg bg-[#FCE4F0] text-[#70295F] text-xs font-semibold hover:bg-[#FAD0E4] cursor-pointer"
+                      >
+                        Tab Baru
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewFotoSiswa(null)}
+                        className="px-3 py-1 rounded-lg border border-[#E8C9DA] text-xs font-semibold text-[#59234F] hover:bg-[#FFF7FB] cursor-pointer"
+                      >
+                        Tutup
+                      </button>
+                    </div>
+                  </div>
+                  <div className="p-4 bg-[#140C13] flex items-center justify-center max-h-[75vh] overflow-auto">
+                    <img src={previewFotoSiswa.url} alt={previewFotoSiswa.nama} className="max-w-full max-h-[68vh] object-contain rounded-lg" />
+                  </div>
+                </div>
+              </div>
+            )}
           </Box>
         )}
 

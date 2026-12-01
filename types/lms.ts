@@ -92,7 +92,7 @@ export interface TugasSubmission {
   siswa: SiswaPopulated | string;
   fileUrl: string;
   namaFile?: string | null;
-  tipe: "link" | "pdf";
+  tipe: "link" | "pdf" | "foto";
   waktuKumpul: string | Date;
   nilai?: number | null;
 }
@@ -101,12 +101,15 @@ export interface TugasItem {
   _id: string;
   judul: string;
   deskripsi?: string;
+  fileUrl?: string | null;
+  namaFile?: string | null;
   mataPelajaran: string;
   kelas: string;
   guru: GuruPopulated | string;
   deadline: string;
   submissions?: TugasSubmission[];
   pengumpulan?: TugasSubmission | null;
+  jumlahKumpul?: number;
   createdAt?: string;
   updatedAt?: string;
 }
