@@ -72,6 +72,7 @@ interface FormMapelState {
   kode: string;
   kelompok: "Umum" | "Kejuruan";
   jurusan: string;
+  kkm: number;
 }
 
 const FORM_MAPEL_KOSONG: FormMapelState = {
@@ -79,6 +80,7 @@ const FORM_MAPEL_KOSONG: FormMapelState = {
   kode: "",
   kelompok: "Umum",
   jurusan: "",
+  kkm: 75,
 };
 
 interface FormEditUserState {
@@ -358,6 +360,7 @@ export default function AdminDashboard() {
       kode: m.kode || "",
       kelompok: m.kelompok === "Kejuruan" ? "Kejuruan" : "Umum",
       jurusan: m.jurusan || "",
+      kkm: typeof m.kkm === "number" ? m.kkm : 75,
     });
     setFormMapelError("");
     setShowFormMapel(true);
@@ -1699,6 +1702,7 @@ export default function AdminDashboard() {
                       <th className="px-6 py-3 font-medium">Mata Pelajaran</th>
                       <th className="px-6 py-3 font-medium">Kelompok</th>
                       <th className="px-6 py-3 font-medium">Jurusan</th>
+                      <th className="px-6 py-3 font-medium">KKM</th>
                       <th className="px-6 py-3 font-medium">Guru Pengampu</th>
                       <th className="px-6 py-3 font-medium text-right">Aksi</th>
                     </tr>
@@ -1720,6 +1724,7 @@ export default function AdminDashboard() {
                             </span>
                           </td>
                           <td className="px-6 py-3.5 text-[#8A7182]">{m.jurusan || "Semua"}</td>
+                          <td className="px-6 py-3.5 text-[#5B1F4B] font-semibold">{typeof m.kkm === "number" ? m.kkm : 75}</td>
                           <td className="px-6 py-3.5 text-[#8A7182]">
                             {pengampu.length === 0 ? "-" : pengampu.map((g) => g.nama).join(", ")}
                           </td>
@@ -2218,6 +2223,23 @@ export default function AdminDashboard() {
                   value={formMapel.jurusan}
                   onChange={(e) => setFormMapel({ ...formMapel, jurusan: e.target.value })}
                   placeholder="Contoh: PPLG. Kosongkan kalau untuk semua jurusan"
+                  className={INPUT_EDIT}
+                />
+              </Field>
+              <Field label="KKM (0 - 100)">
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  required
+                  value={formMapel.kkm}
+                  onChange={(e) =>
+                    setFormMapel({
+                      ...formMapel,
+                      kkm: e.target.value === "" ? 0 : Math.min(100, Math.max(0, Number(e.target.value))),
+                    })
+                  }
+                  placeholder="75"
                   className={INPUT_EDIT}
                 />
               </Field>

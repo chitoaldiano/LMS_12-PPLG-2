@@ -1,49 +1,73 @@
 // app/api/kuis/[id]/kumpul/route.ts
-// POST /api/kuis/ID/kumpul  body: { siswaId, jawaban: [index,...], otomatis?: boolean }
+// POST /api/kuis/ID/kumpul  body: { siswaId, jawaban?: [index,...], pelanggaran?: number, otomatis?: boolean }
 // Penilaian otomatis di server berbasis poin (poinBenar dan poinSalah).
+// Wajib memiliki sesi aktif. Jika melewati berakhir + 60 detik, penilaian memakai jawaban terakhir di sesi.
 // RAHASIA: Hasil nilai TIDAK dikembalikan ke browser siswa.
-// Validasi: Jika dikumpulkan manual (bukan otomatis karena waktu habis), seluruh soal wajib sudah dijawab.
+import mongoose from "mongoose";
 import connectDB from "@/lib/mongodb";
-import Kuis from "@/models/Kuis";
+import Kuis, { type ISesi } from "@/models/Kuis";
+import { mapDisplayToOriginalJawaban, normalizeOriginalJawaban } from "@/lib/ujianSession";
 
 type Params = { params: Promise<{ id: string }> };
+
+const GRACE_PERIOD_MS = 60 * 1000;
 
 export async function POST(request: Request, { params }: Params) {
   try {
     await connectDB();
     const { id } = await params;
-    const { siswaId, jawaban, otomatis } = await request.json();
+    const body = await request.json().catch(() => ({}));
+    const { siswaId, jawaban, pelanggaran } = body || {};
 
-    if (!siswaId || !Array.isArray(jawaban)) {
-      return Response.json({ success: false, message: "Jawaban tidak valid" }, { status: 400 });
+    // TODO: Ganti pemeriksaan siswaId kiriman klien ini dengan verifikasi sesi / JWT di server-side.
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return Response.json({ success: false, message: "Kuis tidak ditemukan" }, { status: 404 });
+    }
+    if (!siswaId || !mongoose.Types.ObjectId.isValid(String(siswaId))) {
+      return Response.json({ success: false, message: "ID siswa tidak valid" }, { status: 400 });
     }
 
-    const kuis = await Kuis.findById(id);
+    const kuis: any = await Kuis.findById(id).lean();
     if (!kuis) {
       return Response.json({ success: false, message: "Kuis tidak ditemukan" }, { status: 404 });
     }
 
-    if (kuis.attempts.some((a: any) => String(a.siswa) === siswaId)) {
-      return Response.json({ success: false, message: "Kuis ini sudah pernah kamu kerjakan" }, { status: 400 });
+    const siswaKey = String(siswaId);
+    if (kuis.attempts?.some((a: any) => String(a.siswa) === siswaKey)) {
+      return Response.json(
+        {
+          success: false,
+          sudahDikerjakan: true,
+          message: "Kuis ini sudah pernah kamu kerjakan",
+        },
+        { status: 409 }
+      );
     }
 
-    // Jika pengumpulan manual (bukan habis waktu otomatis), pastikan semua soal sudah selesai dikerjakan
-    if (!otomatis) {
-      const jumlahKosong = kuis.soal.reduce((acc: number, _: any, i: number) => {
-        const j = jawaban[i];
-        return j === -1 || j === null || j === undefined ? acc + 1 : acc;
-      }, 0);
-
-      if (jumlahKosong > 0) {
-        return Response.json(
-          {
-            success: false,
-            message: `Jawaban belum siap dikumpulkan karena kuis belum selesai dikerjakan. Masih ada ${jumlahKosong} soal yang belum dijawab.`,
-          },
-          { status: 400 }
-        );
-      }
+    const sesi: ISesi | undefined = kuis.sesi?.find((s: ISesi) => String(s.siswa) === siswaKey);
+    if (!sesi) {
+      return Response.json(
+        { success: false, message: "Sesi ujian tidak ditemukan. Mulai ujian terlebih dahulu." },
+        { status: 400 }
+      );
     }
+
+    const now = new Date();
+    const berakhirMs = new Date(sesi.berakhir).getTime();
+    const lewatBatas = now.getTime() > berakhirMs + GRACE_PERIOD_MS;
+
+    // Jika melewati berakhir + 60 detik atau data klien tidak ada, gunakan jawaban tersimpan terakhir di sesi
+    const soalList = Array.isArray(kuis.soal) ? kuis.soal : [];
+    const jawabanFinal =
+      lewatBatas || !Array.isArray(jawaban)
+        ? normalizeOriginalJawaban(sesi.jawaban || [], soalList)
+        : mapDisplayToOriginalJawaban(jawaban, soalList, sesi);
+
+    const pelanggaranKlien =
+      !lewatBatas && typeof pelanggaran === "number" && Number.isFinite(pelanggaran)
+        ? Math.floor(pelanggaran)
+        : 0;
+    const pelanggaranFinal = Math.max(sesi.pelanggaran ?? 0, pelanggaranKlien);
 
     let benar = 0;
     let salah = 0;
@@ -51,13 +75,13 @@ export async function POST(request: Request, { params }: Params) {
     let poin = 0;
     let poinMaks = 0;
 
-    kuis.soal.forEach((s: any, i: number) => {
+    soalList.forEach((s: any, i: number) => {
       // Kuis lama tanpa field poin dianggap poinBenar = 1 dan poinSalah = 0
       const pBenar = typeof s.poinBenar === "number" ? s.poinBenar : 1;
       const pSalah = typeof s.poinSalah === "number" ? s.poinSalah : 0;
       poinMaks += pBenar;
 
-      const j = jawaban[i];
+      const j = jawabanFinal[i];
       if (j === -1 || j === null || j === undefined) {
         kosong++;
         // Soal tidak dijawab = 0 poin
@@ -72,19 +96,45 @@ export async function POST(request: Request, { params }: Params) {
 
     const skor = poinMaks > 0 ? Math.min(100, Math.max(0, Math.round((poin / poinMaks) * 100))) : 0;
 
-    kuis.attempts.push({
-      siswa: siswaId,
-      jawaban,
-      skor,
-      poin,
-      poinMaks,
-      benar,
-      salah,
-      kosong,
-      waktuSelesai: new Date(),
-    } as any);
+    // Update atomik untuk mencegah pengumpulan ganda dan sekaligus menghapus sesi siswa
+    const updated = await Kuis.findOneAndUpdate(
+      {
+        _id: id,
+        "attempts.siswa": { $ne: sesi.siswa },
+        "sesi.siswa": sesi.siswa,
+      },
+      {
+        $push: {
+          attempts: {
+            siswa: sesi.siswa,
+            jawaban: jawabanFinal,
+            skor,
+            poin,
+            poinMaks,
+            benar,
+            salah,
+            kosong,
+            pelanggaran: pelanggaranFinal,
+            waktuSelesai: now,
+          },
+        },
+        $pull: {
+          sesi: { siswa: sesi.siswa },
+        },
+      },
+      { new: true }
+    );
 
-    await kuis.save();
+    if (!updated) {
+      return Response.json(
+        {
+          success: false,
+          sudahDikerjakan: true,
+          message: "Jawaban sudah dikumpulkan sebelumnya.",
+        },
+        { status: 409 }
+      );
+    }
 
     // RAHASIA: Jangan pernah kirim skor, poin, benar, atau pembahasan ke browser siswa!
     return Response.json({

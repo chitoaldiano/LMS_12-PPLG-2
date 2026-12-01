@@ -22,7 +22,7 @@ export async function GET(request: Request, { params }: Params) {
 
     const kuis: any = await Kuis.findById(id)
       .populate("guru", "nama")
-      .populate("attempts.siswa", "nama kelas")
+      .populate("attempts.siswa", "nama nis kelas")
       .lean();
 
     if (!kuis) {
@@ -45,7 +45,17 @@ export async function GET(request: Request, { params }: Params) {
       0
     );
 
-    const attempts = (kuis.attempts || []).map((a: any) => ({
+    const rawAttempts: any[] = kuis.attempts || [];
+    const hasNonZeroBSK = rawAttempts.some(
+      (a: any) => (Number(a.benar) || 0) + (Number(a.salah) || 0) + (Number(a.kosong) || 0) > 0
+    );
+    const jumlahSoal = Array.isArray(kuis.soal) ? kuis.soal.length : 0;
+    const hasDetailJawaban =
+      rawAttempts.length > 0 &&
+      rawAttempts.some((a: any) => typeof a.benar === "number" || typeof a.salah === "number" || typeof a.kosong === "number") &&
+      (hasNonZeroBSK || jumlahSoal === 0);
+
+    const attempts = rawAttempts.map((a: any) => ({
       siswa: a.siswa,
       jawaban: a.jawaban,
       skor: a.skor,
@@ -54,6 +64,7 @@ export async function GET(request: Request, { params }: Params) {
       benar: a.benar ?? 0,
       salah: a.salah ?? 0,
       kosong: a.kosong ?? 0,
+      pelanggaran: a.pelanggaran ?? 0,
       waktuSelesai: a.waktuSelesai,
     }));
 
@@ -66,8 +77,9 @@ export async function GET(request: Request, { params }: Params) {
         mataPelajaran: kuis.mataPelajaran,
         kelas: kuis.kelas,
         durasiMenit: kuis.durasiMenit,
-        jumlahSoal: kuis.soal.length,
+        jumlahSoal,
         totalPoinMaks,
+        hasDetailJawaban,
         attempts,
       },
     });

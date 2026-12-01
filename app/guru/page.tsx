@@ -3,6 +3,7 @@
 import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import ThemeToggle from "@/components/ThemeToggle";
+import { unduhFileDariApi } from "@/lib/downloadFile";
 import type {
   UserItem,
   MateriItem,
@@ -12,6 +13,7 @@ import type {
   AttemptItem,
   NilaiItem,
   KelasItem,
+  MataPelajaranItem,
   SiswaPopulated,
 } from "@/types/lms";
 
@@ -99,6 +101,41 @@ interface HasilKuisDetail extends KuisItem {
   attempts: AttemptItem[];
   jumlahSoal: number;
   totalPoinMaks?: number;
+  hasDetailJawaban?: boolean;
+}
+
+interface GuruRekapColumn {
+  key: string;
+  label: string;
+  align: "left" | "center" | "right";
+  isNumeric?: boolean;
+  isScore?: boolean;
+}
+
+interface GuruRekapRow {
+  no: number;
+  siswaId: string;
+  nis: string;
+  nama: string;
+  kelas: string;
+  values: Record<string, string | number | null>;
+  nilaiAkhir: number;
+  isRemed: boolean;
+  keterangan: "Remed" | "Tuntas";
+}
+
+interface GuruRekapData {
+  columns: GuruRekapColumn[];
+  rows: GuruRekapRow[];
+  allRowsCount: number;
+  ringkasan: {
+    jumlahSiswa: number;
+    tuntas: number;
+    remed: number;
+    rataRata: number;
+    tertinggi: number;
+    terendah: number;
+  };
 }
 
 interface ImportPreviewData {
@@ -125,6 +162,7 @@ export default function GuruDashboard() {
   const [kuisList, setKuisList] = useState<GuruKuisItem[]>([]);
   const [nilaiList, setNilaiList] = useState<NilaiItem[]>([]);
   const [kelasList, setKelasList] = useState<KelasItem[]>([]);
+  const [mapelList, setMapelList] = useState<MataPelajaranItem[]>([]);
 
   // Notifikasi bell & mobile navigation
   const [bellOpen, setBellOpen] = useState(false);
@@ -171,14 +209,15 @@ export default function GuruDashboard() {
         return [];
       }
     };
-    const [m, t, k, n, kls] = await Promise.all([
+    const [m, t, k, n, kls, mpl] = await Promise.all([
       j<MateriItem>(`/api/materi?guru=${u._id}`),
       j<GuruTugasItem>(`/api/tugas?guru=${u._id}`),
       j<GuruKuisItem>(`/api/kuis?guru=${u._id}`),
       j<NilaiItem>(`/api/nilai?guru=${u._id}`),
       j<KelasItem>(`/api/kelas`),
+      j<MataPelajaranItem>(`/api/mapel`),
     ]);
-    setMateri(m); setTugas(t); setKuisList(k); setNilaiList(n); setKelasList(kls);
+    setMateri(m); setTugas(t); setKuisList(k); setNilaiList(n); setKelasList(kls); setMapelList(mpl);
     setLoading(false);
   }
 
@@ -313,7 +352,7 @@ export default function GuruDashboard() {
 
   // ===================== KUIS MANUAL =====================
   const [showKuisForm, setShowKuisForm] = useState(false);
-  const [kuisForm, setKuisForm] = useState({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30 });
+  const [kuisForm, setKuisForm] = useState({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30, acak: false });
   const [soalForm, setSoalForm] = useState([{ pertanyaan: "", pilihan: ["", "", "", ""], jawabanBenar: 0, poinBenar: 1, poinSalah: 0 }]);
   const [savingKuis, setSavingKuis] = useState(false);
   const [pesanKuis, setPesanKuis] = useState("");
@@ -359,7 +398,7 @@ export default function GuruDashboard() {
     }).then((x) => x.json());
     setSavingKuis(false);
     if (r.success) {
-      setKuisForm({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30 });
+      setKuisForm({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30, acak: false });
       setSoalForm([{ pertanyaan: "", pilihan: ["", "", "", ""], jawabanBenar: 0, poinBenar: 1, poinSalah: 0 }]);
       setShowKuisForm(false);
       setPesanKuis("");
@@ -378,7 +417,7 @@ export default function GuruDashboard() {
 
   // ===================== KUIS IMPORT DARI FILE =====================
   const [showImportForm, setShowImportForm] = useState(false);
-  const [importForm, setImportForm] = useState({ judul: "", mataPelajaran: "", kelas: "", durasiMenit: 30 });
+  const [importForm, setImportForm] = useState({ judul: "", mataPelajaran: "", kelas: "", durasiMenit: 30, acak: false });
   const [importFile, setImportFile] = useState<File | null>(null);
   const [readingFile, setReadingFile] = useState(false);
   const [savingImport, setSavingImport] = useState(false);
@@ -461,6 +500,7 @@ export default function GuruDashboard() {
           mataPelajaran: importForm.mataPelajaran,
           kelas: importForm.kelas,
           durasiMenit: Number(importForm.durasiMenit) || 30,
+          acak: !!importForm.acak,
           guru: user._id,
           soal: previewData.soal,
         }),
@@ -469,7 +509,7 @@ export default function GuruDashboard() {
       setSavingImport(false);
       if (r.success) {
         setShowImportForm(false);
-        setImportForm({ judul: "", mataPelajaran: "", kelas: "", durasiMenit: 30 });
+        setImportForm({ judul: "", mataPelajaran: "", kelas: "", durasiMenit: 30, acak: false });
         setImportFile(null);
         setPreviewData(null);
         setPesanImport("");
@@ -485,12 +525,26 @@ export default function GuruDashboard() {
 
   // ===================== LIHAT HASIL KUIS =====================
   const [hasilKuisDetail, setHasilKuisDetail] = useState<HasilKuisDetail | null>(null);
+  const [kkmKuis, setKkmKuis] = useState<number>(75);
+  const [hanyaRemedKuis, setHanyaRemedKuis] = useState(false);
+  const [downloadingKuis, setDownloadingKuis] = useState<"xlsx" | "docx" | null>(null);
+  const [errorExportKuis, setErrorExportKuis] = useState("");
+
+  function cariKkmMapel(namaMapel?: string): number {
+    if (!namaMapel) return 75;
+    const found = mapelList.find((m) => m.nama.toLowerCase() === namaMapel.trim().toLowerCase());
+    return found && typeof found.kkm === "number" ? found.kkm : 75;
+  }
+
   async function lihatHasilKuis(k: { _id: string }) {
     if (!user) return;
     try {
       const r = await fetch(`/api/kuis/${k._id}/hasil?guru=${user._id}`).then((x) => x.json());
       if (r.success) {
         setHasilKuisDetail(r.data);
+        setKkmKuis(cariKkmMapel(r.data?.mataPelajaran));
+        setHanyaRemedKuis(false);
+        setErrorExportKuis("");
       } else {
         alert(r.message || "Gagal memuat hasil kuis.");
       }
@@ -499,22 +553,65 @@ export default function GuruDashboard() {
     }
   }
 
+  async function unduhHasilKuis(format: "xlsx" | "docx") {
+    if (!hasilKuisDetail || !user) return;
+    setDownloadingKuis(format);
+    setErrorExportKuis("");
+    try {
+      const qs = new URLSearchParams({
+        format,
+        jenis: "kuis",
+        kuisId: hasilKuisDetail._id,
+        guru: user._id,
+        kkm: String(kkmKuis),
+        hanyaRemed: String(hanyaRemedKuis),
+      });
+      const slugText = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      const fallback = `rekap-nilai-${slugText(hasilKuisDetail.mataPelajaran || "") || "kuis"}-${slugText(hasilKuisDetail.kelas || "") || "kelas"}.${format}`;
+      await unduhFileDariApi(`/api/rekap/export?${qs.toString()}`, fallback);
+    } catch (err: unknown) {
+      setErrorExportKuis(err instanceof Error ? err.message : "Gagal mengunduh rekap hasil kuis.");
+    } finally {
+      setDownloadingKuis(null);
+    }
+  }
+
   function unduhCSV() {
     if (!hasilKuisDetail) return;
-    const header = ["No", "Nama Siswa", "Kelas", "Skor (0-100)", "Poin Didapat", "Poin Maksimal", "Benar", "Salah", "Kosong", "Waktu Selesai"];
-    const rows = (hasilKuisDetail.attempts || []).map((a, i) => {
-      const nama = typeof a.siswa === "object" && a.siswa !== null ? (a.siswa as SiswaPopulated).nama : "Siswa";
-      const kls = typeof a.siswa === "object" && a.siswa !== null ? (a.siswa as SiswaPopulated).kelas || "-" : "-";
+    const adaDetail = hasilKuisDetail.hasDetailJawaban !== false;
+    const header = [
+      "No",
+      "NIS",
+      "Nama Siswa",
+      "Kelas",
+      ...(adaDetail ? ["Benar", "Salah", "Kosong"] : []),
+      "Skor (0-100)",
+      "Poin Didapat",
+      "Poin Maksimal",
+      "Keterangan",
+      "Pelanggaran",
+      "Waktu Selesai",
+    ];
+    const daftar = hanyaRemedKuis
+      ? (hasilKuisDetail.attempts || []).filter((a) => (a.skor ?? 0) < kkmKuis)
+      : hasilKuisDetail.attempts || [];
+    const rows = daftar.map((a, i) => {
+      const siswaObj = typeof a.siswa === "object" && a.siswa !== null ? (a.siswa as SiswaPopulated) : null;
+      const nama = siswaObj?.nama || "Siswa";
+      const nis = siswaObj?.nis || "-";
+      const kls = siswaObj?.kelas || "-";
+      const ket = (a.skor ?? 0) < kkmKuis ? "Remed" : "Tuntas";
       return [
         i + 1,
+        `"${nis.replace(/"/g, '""')}"`,
         `"${nama.replace(/"/g, '""')}"`,
         `"${kls}"`,
+        ...(adaDetail ? [a.benar ?? 0, a.salah ?? 0, a.kosong ?? 0] : []),
         a.skor,
         a.poin ?? 0,
         a.poinMaks || hasilKuisDetail.totalPoinMaks || 0,
-        a.benar ?? 0,
-        a.salah ?? 0,
-        a.kosong ?? 0,
+        ket,
+        a.pelanggaran ?? 0,
         `"${fmtJam(a.waktuSelesai)}"`,
       ];
     });
@@ -544,6 +641,100 @@ export default function GuruDashboard() {
   const [daftarSiswaKelas, setDaftarSiswaKelas] = useState<UserItem[]>([]);
   const [savingNilai, setSavingNilai] = useState(false);
   const [pesanNilai, setPesanNilai] = useState("");
+
+  // ===================== REKAP NILAI GURU (KELAS & MAPEL) =====================
+  const [rekapKelas, setRekapKelas] = useState("");
+  const [rekapMapel, setRekapMapel] = useState("");
+  const [rekapKkm, setRekapKkm] = useState<number>(75);
+  const [rekapHanyaRemed, setRekapHanyaRemed] = useState(false);
+  const [rekapData, setRekapData] = useState<GuruRekapData | null>(null);
+  const [loadingRekap, setLoadingRekap] = useState(false);
+  const [downloadingRekap, setDownloadingRekap] = useState<"xlsx" | "docx" | null>(null);
+  const [errorExportRekap, setErrorExportRekap] = useState("");
+
+  useEffect(() => {
+    if (!rekapMapel) {
+      setRekapKkm(75);
+      return;
+    }
+    const found = mapelList.find((m) => m.nama.toLowerCase() === rekapMapel.trim().toLowerCase());
+    setRekapKkm(found && typeof found.kkm === "number" ? found.kkm : 75);
+  }, [rekapMapel, mapelList]);
+
+  useEffect(() => {
+    if (nav !== "nilai" || !user) return;
+    setLoadingRekap(true);
+    const qs = new URLSearchParams({
+      jenis: "rekap",
+      guru: user._id,
+      kkm: String(rekapKkm),
+      hanyaRemed: String(rekapHanyaRemed),
+    });
+    if (rekapKelas) qs.set("kelas", rekapKelas);
+    if (rekapMapel) qs.set("mapel", rekapMapel);
+
+    fetch(`/api/rekap?${qs.toString()}`)
+      .then((r) => r.json())
+      .then((res) => {
+        setRekapData(res.success && res.data ? res.data : null);
+        setLoadingRekap(false);
+      })
+      .catch(() => {
+        setRekapData(null);
+        setLoadingRekap(false);
+      });
+  }, [nav, user, rekapKelas, rekapMapel, rekapKkm, rekapHanyaRemed, nilaiList]);
+
+  async function unduhRekapGuru(format: "xlsx" | "docx") {
+    if (!user) return;
+    setDownloadingRekap(format);
+    setErrorExportRekap("");
+    try {
+      const qs = new URLSearchParams({
+        format,
+        jenis: "rekap",
+        guru: user._id,
+        kkm: String(rekapKkm),
+        hanyaRemed: String(rekapHanyaRemed),
+      });
+      if (rekapKelas) qs.set("kelas", rekapKelas);
+      if (rekapMapel) qs.set("mapel", rekapMapel);
+      const slugText = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      const fallback = `rekap-nilai-${slugText(rekapMapel) || "semua-mapel"}-${slugText(rekapKelas) || "semua-kelas"}.${format}`;
+      await unduhFileDariApi(`/api/rekap/export?${qs.toString()}`, fallback);
+    } catch (err: unknown) {
+      setErrorExportRekap(err instanceof Error ? err.message : "Gagal mengunduh rekap nilai.");
+    } finally {
+      setDownloadingRekap(null);
+    }
+  }
+
+  function unduhCsvRekapGuru() {
+    if (!rekapData || rekapData.rows.length === 0) return;
+    const header = rekapData.columns.map((c) => c.label);
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const baris = rekapData.rows.map((r) =>
+      rekapData.columns.map((c) => {
+        if (c.key === "keterangan") return r.keterangan;
+        const val = r.values[c.key];
+        return val === null || val === undefined ? "-" : val;
+      })
+    );
+    const csvContent = "\uFEFF" + [header.map(esc).join(","), ...baris.map((b) => b.map(esc).join(","))].join("\r\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    const slugText = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    link.setAttribute(
+      "download",
+      `rekap-nilai-${slugText(rekapMapel) || "semua-mapel"}-${slugText(rekapKelas) || "semua-kelas"}.csv`
+    );
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
 
   useEffect(() => {
     if (!nilaiForm.kelas) {
@@ -1408,100 +1599,219 @@ export default function GuruDashboard() {
 
           {/* ===== KUIS ===== */}
           {nav === "kuis" &&
-            (hasilKuisDetail ? (
+            (hasilKuisDetail ? (() => {
+              const allAttempts = hasilKuisDetail.attempts || [];
+              const jumlahRemedKuis = allAttempts.filter((a) => (a.skor ?? 0) < kkmKuis).length;
+              const tampilAttempts = hanyaRemedKuis
+                ? allAttempts.filter((a) => (a.skor ?? 0) < kkmKuis)
+                : allAttempts;
+              const adaDetailJawaban = hasilKuisDetail.hasDetailJawaban !== false;
+
+              return (
               <Box
                 title={`Hasil Kuis: ${hasilKuisDetail.judul}`}
                 action={
-                  <div className="flex items-center gap-2">
-                    <button onClick={unduhCSV} className={btnGhost + " !text-xs font-semibold flex items-center gap-1.5"}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => unduhHasilKuis("xlsx")}
+                      disabled={allAttempts.length === 0 || downloadingKuis !== null}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 transition disabled:opacity-40 cursor-pointer"
+                    >
+                      {downloadingKuis === "xlsx" ? "Menyiapkan Excel..." : "Unduh Excel"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => unduhHasilKuis("docx")}
+                      disabled={allAttempts.length === 0 || downloadingKuis !== null}
+                      className="px-3 py-1.5 rounded-xl bg-sky-700 text-white text-xs font-semibold hover:bg-sky-800 transition disabled:opacity-40 cursor-pointer"
+                    >
+                      {downloadingKuis === "docx" ? "Menyiapkan Word..." : "Unduh Word"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={unduhCSV}
+                      disabled={tampilAttempts.length === 0}
+                      className={btnGhost + " !text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40"}
+                    >
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-3.5 h-3.5">
                         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
                       </svg>
                       Unduh CSV
                     </button>
-                    <button onClick={() => setHasilKuisDetail(null)} className={btnGhost}>
+                    <button type="button" onClick={() => setHasilKuisDetail(null)} className={btnGhost}>
                       Kembali ke Daftar Kuis
                     </button>
                   </div>
                 }
               >
-                <div className="px-6 py-3.5 border-b border-[#F0DCE8] bg-[#FFF9FC] flex items-center justify-between gap-4 flex-wrap text-xs font-semibold text-[#81506F]">
+                {errorExportKuis && (
+                  <div className="px-6 py-3 bg-red-50 border-b border-red-200 flex items-center justify-between gap-3 text-xs font-semibold text-red-700">
+                    <span>{errorExportKuis}</span>
+                    <button type="button" onClick={() => setErrorExportKuis("")} className="underline shrink-0">
+                      Tutup
+                    </button>
+                  </div>
+                )}
+
+                <div className="px-4 sm:px-6 py-3.5 border-b border-[#F0DCE8] bg-[#FFF9FC] flex items-center justify-between gap-4 flex-wrap text-xs font-semibold text-[#81506F]">
                   <div>
                     {hasilKuisDetail.kelas} &middot; {hasilKuisDetail.mataPelajaran} &middot; {hasilKuisDetail.jumlahSoal} soal
                     {hasilKuisDetail.totalPoinMaks ? ` · Total Poin: ${hasilKuisDetail.totalPoinMaks}` : ""}
                   </div>
-                  <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-semibold">
-                    Nilai bersifat RAHASIA (hanya guru pemilik kuis)
-                  </span>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-1.5">
+                      <label htmlFor="kuis-kkm" className="text-xs font-semibold text-[#81506F]">
+                        KKM
+                      </label>
+                      <input
+                        id="kuis-kkm"
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={kkmKuis}
+                        onChange={(e) => {
+                          const v = e.target.value === "" ? 0 : Math.min(100, Math.max(0, Number(e.target.value)));
+                          setKkmKuis(Number.isFinite(v) ? v : 75);
+                        }}
+                        className="w-16 px-2 py-1 rounded-lg border border-[#E8D5E1] bg-white text-xs font-bold text-[#59234F] text-center focus:outline-none focus:ring-2 focus:ring-[#D94383]"
+                      />
+                    </div>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={hanyaRemedKuis}
+                        onChange={(e) => setHanyaRemedKuis(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded accent-[#D94383]"
+                      />
+                      <span className="text-xs font-semibold text-[#59234F]">Hanya tampilkan remed</span>
+                    </label>
+                    <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-semibold">
+                      Nilai bersifat RAHASIA (hanya guru pemilik kuis)
+                    </span>
+                  </div>
                 </div>
 
                 {/* Ringkasan Statistik Hasil Kuis */}
-                {hasilKuisDetail.attempts.length > 0 && (
-                  <div className="p-6 border-b border-[#F0DCE8] grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#FCF8FB]">
+                {allAttempts.length > 0 && (
+                  <div className="p-4 sm:p-6 border-b border-[#F0DCE8] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 bg-[#FCF8FB]">
                     <div className="p-3.5 rounded-xl bg-white border border-[#F0DCE8] text-center">
                       <p className="text-[11px] font-semibold text-[#81506F]">Siswa Mengerjakan</p>
-                      <p className="text-xl font-extrabold text-[#59234F] mt-1">{hasilKuisDetail.attempts.length}</p>
+                      <p className="text-xl font-extrabold text-[#59234F] mt-1">{allAttempts.length}</p>
                     </div>
                     <div className="p-3.5 rounded-xl bg-white border border-[#F0DCE8] text-center">
                       <p className="text-[11px] font-semibold text-[#81506F]">Rata-rata Skor</p>
                       <p className="text-xl font-extrabold text-[#70295F] mt-1">
-                        {Math.round(hasilKuisDetail.attempts.reduce((a, b) => a + (b.skor ?? 0), 0) / hasilKuisDetail.attempts.length)}
+                        {Math.round(allAttempts.reduce((a, b) => a + (b.skor ?? 0), 0) / allAttempts.length)}
                       </p>
                     </div>
                     <div className="p-3.5 rounded-xl bg-white border border-[#F0DCE8] text-center">
                       <p className="text-[11px] font-semibold text-[#81506F]">Skor Tertinggi</p>
                       <p className="text-xl font-extrabold text-green-600 mt-1">
-                        {Math.max(...hasilKuisDetail.attempts.map((a) => a.skor ?? 0))}
+                        {Math.max(...allAttempts.map((a) => a.skor ?? 0))}
                       </p>
                     </div>
                     <div className="p-3.5 rounded-xl bg-white border border-[#F0DCE8] text-center">
                       <p className="text-[11px] font-semibold text-[#81506F]">Skor Terendah</p>
                       <p className="text-xl font-extrabold text-red-600 mt-1">
-                        {Math.min(...hasilKuisDetail.attempts.map((a) => a.skor ?? 0))}
+                        {Math.min(...allAttempts.map((a) => a.skor ?? 0))}
                       </p>
+                    </div>
+                    <div className="col-span-2 sm:col-span-1 p-3.5 rounded-xl bg-red-50/70 border border-red-200 text-center">
+                      <p className="text-[11px] font-semibold text-red-700">Jumlah remed</p>
+                      <p className="text-xl font-extrabold text-red-700 mt-1">{jumlahRemedKuis}</p>
                     </div>
                   </div>
                 )}
 
-                {hasilKuisDetail.attempts.length === 0 ? (
-                  <Kosong text="Belum ada siswa yang mengerjakan kuis ini." />
+                {tampilAttempts.length === 0 ? (
+                  <Kosong
+                    text={
+                      allAttempts.length === 0
+                        ? "Belum ada siswa yang mengerjakan kuis ini."
+                        : "Tidak ada siswa remedial pada kuis ini."
+                    }
+                  />
                 ) : (
                   <div className="w-full overflow-x-auto">
                     <table className="w-full text-sm min-w-[700px]">
                       <thead>
                         <tr className="text-left text-[#81506F] text-xs font-bold uppercase tracking-wider bg-[#FFF7FB] border-b border-[#F0DCE8]">
-                          <th className="px-5 py-3">No</th>
-                          <th className="px-5 py-3">Nama Siswa</th>
-                          <th className="px-4 py-3">Kelas</th>
-                          <th className="px-4 py-3 text-center">Skor (0-100)</th>
+                          <th className="px-4 py-3">No</th>
+                          <th className="px-4 py-3">NIS</th>
+                          <th className="px-4 py-3">Nama</th>
+                          {adaDetailJawaban && (
+                            <>
+                              <th className="px-3 py-3 text-right text-green-700">Benar</th>
+                              <th className="px-3 py-3 text-right text-red-600">Salah</th>
+                              <th className="px-3 py-3 text-right text-gray-500">Kosong</th>
+                            </>
+                          )}
+                          <th className="px-4 py-3 text-right">Skor</th>
                           <th className="px-4 py-3 text-center">Poin / Maks</th>
-                          <th className="px-3 py-3 text-center text-green-700">Benar</th>
-                          <th className="px-3 py-3 text-center text-red-600">Salah</th>
-                          <th className="px-3 py-3 text-center text-gray-500">Kosong</th>
-                          <th className="px-5 py-3">Waktu Selesai</th>
+                          <th className="px-4 py-3 text-center">Keterangan</th>
+                          <th className="px-4 py-3 text-center">Pelanggaran</th>
+                          <th className="px-4 py-3">Waktu Selesai</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {hasilKuisDetail.attempts.map((a, i) => {
-                          const namaSiswa = typeof a.siswa === "object" && a.siswa !== null ? (a.siswa as SiswaPopulated).nama : "Siswa";
-                          const kelasSiswa = typeof a.siswa === "object" && a.siswa !== null ? (a.siswa as SiswaPopulated).kelas || "-" : "-";
+                        {tampilAttempts.map((a, i) => {
+                          const siswaObj = typeof a.siswa === "object" && a.siswa !== null ? (a.siswa as SiswaPopulated) : null;
+                          const namaSiswa = siswaObj?.nama || "Siswa";
+                          const nisSiswa = siswaObj?.nis || "-";
+                          const isRemed = (a.skor ?? 0) < kkmKuis;
                           return (
-                            <tr key={i} className="border-b border-[#F9EAF2] last:border-0 hover:bg-[#FFF7FB] transition">
-                              <td className="px-5 py-3.5 text-xs text-[#B596AA] font-semibold">{i + 1}</td>
-                              <td className="px-5 py-3.5 font-bold text-[#59234F]">{namaSiswa}</td>
-                              <td className="px-4 py-3.5 text-xs text-[#81506F]">{kelasSiswa}</td>
-                              <td className="px-4 py-3.5 text-center">
-                                <span className="inline-block px-3 py-1 rounded-full bg-green-50 text-green-700 border border-green-200 text-xs font-bold">
+                            <tr
+                              key={i}
+                              className={`border-b border-[#F9EAF2] last:border-0 transition ${
+                                isRemed ? "bg-red-50/60 hover:bg-red-50" : "hover:bg-[#FFF7FB]"
+                              }`}
+                            >
+                              <td className="px-4 py-3.5 text-xs text-[#B596AA] font-semibold">{i + 1}</td>
+                              <td className="px-4 py-3.5 text-xs text-[#81506F]">{nisSiswa}</td>
+                              <td className="px-4 py-3.5 font-bold text-[#59234F]">{namaSiswa}</td>
+                              {adaDetailJawaban && (
+                                <>
+                                  <td className="px-3 py-3.5 text-right font-bold text-xs text-green-700">{a.benar ?? 0}</td>
+                                  <td className="px-3 py-3.5 text-right font-bold text-xs text-red-600">{a.salah ?? 0}</td>
+                                  <td className="px-3 py-3.5 text-right font-medium text-xs text-gray-500">{a.kosong ?? 0}</td>
+                                </>
+                              )}
+                              <td className="px-4 py-3.5 text-right">
+                                <span
+                                  className={`inline-block px-3 py-1 rounded-full border text-xs font-bold ${
+                                    isRemed
+                                      ? "bg-red-100 text-red-700 border-red-200"
+                                      : "bg-green-50 text-green-700 border-green-200"
+                                  }`}
+                                >
                                   {a.skor}
                                 </span>
                               </td>
                               <td className="px-4 py-3.5 text-center font-semibold text-xs text-[#59234F]">
                                 {a.poin ?? 0} / {a.poinMaks || hasilKuisDetail.totalPoinMaks || 0}
                               </td>
-                              <td className="px-3 py-3.5 text-center font-bold text-xs text-green-700">{a.benar ?? 0}</td>
-                              <td className="px-3 py-3.5 text-center font-bold text-xs text-red-600">{a.salah ?? 0}</td>
-                              <td className="px-3 py-3.5 text-center font-medium text-xs text-gray-500">{a.kosong ?? 0}</td>
-                              <td className="px-5 py-3.5 text-xs text-[#81506F]">{fmtJam(a.waktuSelesai)}</td>
+                              <td className="px-4 py-3.5 text-center">
+                                {isRemed ? (
+                                  <span className="inline-block px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200 text-xs font-bold">
+                                    Remed
+                                  </span>
+                                ) : (
+                                  <span className="inline-block px-2.5 py-0.5 rounded-full bg-green-50 text-green-700 border border-green-200 text-xs font-bold">
+                                    Tuntas
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-4 py-3.5 text-center">
+                                {(a.pelanggaran ?? 0) > 0 ? (
+                                  <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold">
+                                    {a.pelanggaran}x
+                                  </span>
+                                ) : (
+                                  <span className="text-xs text-[#B596AA]">0</span>
+                                )}
+                              </td>
+                              <td className="px-4 py-3.5 text-xs text-[#81506F]">{fmtJam(a.waktuSelesai)}</td>
                             </tr>
                           );
                         })}
@@ -1510,7 +1820,8 @@ export default function GuruDashboard() {
                   </div>
                 )}
               </Box>
-            ) : (
+              );
+            })() : (
               <Box
                 title="Kuis Saya"
                 action={
@@ -1591,6 +1902,15 @@ export default function GuruDashboard() {
                         />
                       </Field>
                     </div>
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#59234F] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={importForm.acak}
+                        onChange={(e) => setImportForm({ ...importForm, acak: e.target.checked })}
+                        className="h-4 w-4 rounded accent-[#70295F]"
+                      />
+                      Acak urutan soal &amp; pilihan jawaban per siswa
+                    </label>
 
                     <Field label="Pilih File Kuis (.docx / .txt, maks 2MB)">
                       <div className="flex gap-2 items-center flex-wrap">
@@ -1773,6 +2093,15 @@ export default function GuruDashboard() {
                         className={inputCls}
                       />
                     </Field>
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#59234F] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={kuisForm.acak}
+                        onChange={(e) => setKuisForm({ ...kuisForm, acak: e.target.checked })}
+                        className="h-4 w-4 rounded accent-[#70295F]"
+                      />
+                      Acak urutan soal &amp; pilihan jawaban per siswa
+                    </label>
 
                     <div className="space-y-4 pt-2">
                       <p className="text-sm font-bold text-[#59234F]">Daftar Soal Pilihan Ganda</p>
@@ -1863,85 +2192,271 @@ export default function GuruDashboard() {
 
           {/* ===== NILAI ===== */}
           {nav === "nilai" && (
-            <Box
-              title="Nilai Manual"
-              action={
-                <button onClick={() => setShowNilaiForm((v) => !v)} className={btnPrimary}>
-                  {showNilaiForm ? "Tutup Form" : "+ Input Nilai"}
-                </button>
-              }
-            >
-              {showNilaiForm && (
-                <div className="px-6 py-5 border-b border-[#F0DCE8] bg-[#FFF9FC] space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <Field label="Kelas">
-                      <select value={nilaiForm.kelas} onChange={(e) => setNilaiForm({ ...nilaiForm, kelas: e.target.value, siswa: "" })} className={inputCls}>
-                        <option value="">Pilih kelas</option>
-                        {kelasList.map((k) => <option key={k._id} value={k.namaKelas}>{k.namaKelas}</option>)}
-                      </select>
-                    </Field>
-                    <Field label="Siswa">
-                      <select value={nilaiForm.siswa} onChange={(e) => setNilaiForm({ ...nilaiForm, siswa: e.target.value })} className={inputCls} disabled={!nilaiForm.kelas}>
-                        <option value="">Pilih siswa</option>
-                        {daftarSiswaKelas.map((s) => <option key={s._id} value={s._id}>{s.nama}</option>)}
-                      </select>
-                    </Field>
-                    <Field label="Mata Pelajaran">
-                      {daftarMapel.length ? (
-                        <select value={nilaiForm.mataPelajaran} onChange={(e) => setNilaiForm({ ...nilaiForm, mataPelajaran: e.target.value })} className={inputCls}>
-                          <option value="">Pilih mata pelajaran</option>
-                          {daftarMapel.map((m: string) => <option key={m} value={m}>{m}</option>)}
-                        </select>
-                      ) : (
-                        <input value={nilaiForm.mataPelajaran} onChange={(e) => setNilaiForm({ ...nilaiForm, mataPelajaran: e.target.value })} placeholder="Contoh: Matematika" className={inputCls} />
-                      )}
-                    </Field>
-                    <Field label="Jenis Penilaian">
-                      <select value={nilaiForm.jenis} onChange={(e) => setNilaiForm({ ...nilaiForm, jenis: e.target.value as "penilaian_manual" | "kuis" | "ujian_online" | "tugas" })} className={inputCls}>
-                        <option value="penilaian_manual">Penilaian Manual</option>
-                        <option value="tugas">Tugas</option>
-                        <option value="kuis">Kuis</option>
-                        <option value="ujian_online">Ujian Online</option>
-                      </select>
-                    </Field>
-                    <Field label="Nilai (0-100)">
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        placeholder="Contoh: 85"
-                        value={nilaiForm.nilai}
-                        onChange={(e) => setNilaiForm({ ...nilaiForm, nilai: e.target.value })}
-                        className={inputCls}
-                      />
-                    </Field>
-                  </div>
-                  {pesanNilai && <p className="text-xs font-semibold text-red-600">{pesanNilai}</p>}
-                  <button onClick={simpanNilaiManual} disabled={savingNilai} className={btnPrimary}>
-                    {savingNilai ? "Menyimpan..." : "Simpan Nilai"}
+            <div className="space-y-6">
+              <Box
+                title="Nilai Manual"
+                action={
+                  <button onClick={() => setShowNilaiForm((v) => !v)} className={btnPrimary}>
+                    {showNilaiForm ? "Tutup Form" : "+ Input Nilai"}
                   </button>
-                </div>
-              )}
-
-              {loading ? (
-                <Kosong text="Memuat..." />
-              ) : nilaiList.length === 0 ? (
-                <Kosong text="Belum ada nilai yang kamu input." />
-              ) : (
-                nilaiList.map((n) => {
-                  const namaSiswa = typeof n.siswa === "object" && n.siswa !== null ? (n.siswa as SiswaPopulated).nama : "Siswa";
-                  return (
-                    <div key={n._id} className="px-6 py-4 border-b border-[#F9EAF2] last:border-0 flex items-center justify-between gap-4 hover:bg-[#FFF7FB] transition">
-                      <div className="min-w-0">
-                        <p className="font-bold text-[#59234F]">{namaSiswa}</p>
-                        <p className="text-xs text-[#81506F]">{n.mataPelajaran} &middot; {n.kelas} &middot; {n.jenis}</p>
-                      </div>
-                      <span className="font-extrabold text-xl text-[#59234F] shrink-0">{n.nilai}</span>
+                }
+              >
+                {showNilaiForm && (
+                  <div className="px-6 py-5 border-b border-[#F0DCE8] bg-[#FFF9FC] space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <Field label="Kelas">
+                        <select value={nilaiForm.kelas} onChange={(e) => setNilaiForm({ ...nilaiForm, kelas: e.target.value, siswa: "" })} className={inputCls}>
+                          <option value="">Pilih kelas</option>
+                          {kelasList.map((k) => <option key={k._id} value={k.namaKelas}>{k.namaKelas}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="Siswa">
+                        <select value={nilaiForm.siswa} onChange={(e) => setNilaiForm({ ...nilaiForm, siswa: e.target.value })} className={inputCls} disabled={!nilaiForm.kelas}>
+                          <option value="">Pilih siswa</option>
+                          {daftarSiswaKelas.map((s) => <option key={s._id} value={s._id}>{s.nama}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="Mata Pelajaran">
+                        {daftarMapel.length ? (
+                          <select value={nilaiForm.mataPelajaran} onChange={(e) => setNilaiForm({ ...nilaiForm, mataPelajaran: e.target.value })} className={inputCls}>
+                            <option value="">Pilih mata pelajaran</option>
+                            {daftarMapel.map((m: string) => <option key={m} value={m}>{m}</option>)}
+                          </select>
+                        ) : (
+                          <input value={nilaiForm.mataPelajaran} onChange={(e) => setNilaiForm({ ...nilaiForm, mataPelajaran: e.target.value })} placeholder="Contoh: Matematika" className={inputCls} />
+                        )}
+                      </Field>
+                      <Field label="Jenis Penilaian">
+                        <select value={nilaiForm.jenis} onChange={(e) => setNilaiForm({ ...nilaiForm, jenis: e.target.value as "penilaian_manual" | "kuis" | "ujian_online" | "tugas" })} className={inputCls}>
+                          <option value="penilaian_manual">Penilaian Manual</option>
+                          <option value="tugas">Tugas</option>
+                          <option value="kuis">Kuis</option>
+                          <option value="ujian_online">Ujian Online</option>
+                        </select>
+                      </Field>
+                      <Field label="Nilai (0-100)">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          placeholder="Contoh: 85"
+                          value={nilaiForm.nilai}
+                          onChange={(e) => setNilaiForm({ ...nilaiForm, nilai: e.target.value })}
+                          className={inputCls}
+                        />
+                      </Field>
                     </div>
-                  );
-                })
-              )}
-            </Box>
+                    {pesanNilai && <p className="text-xs font-semibold text-red-600">{pesanNilai}</p>}
+                    <button onClick={simpanNilaiManual} disabled={savingNilai} className={btnPrimary}>
+                      {savingNilai ? "Menyimpan..." : "Simpan Nilai"}
+                    </button>
+                  </div>
+                )}
+
+                {loading ? (
+                  <Kosong text="Memuat..." />
+                ) : nilaiList.length === 0 ? (
+                  <Kosong text="Belum ada nilai yang kamu input." />
+                ) : (
+                  nilaiList.map((n) => {
+                    const namaSiswa = typeof n.siswa === "object" && n.siswa !== null ? (n.siswa as SiswaPopulated).nama : "Siswa";
+                    return (
+                      <div key={n._id} className="px-6 py-4 border-b border-[#F9EAF2] last:border-0 flex items-center justify-between gap-4 hover:bg-[#FFF7FB] transition">
+                        <div className="min-w-0">
+                          <p className="font-bold text-[#59234F]">{namaSiswa}</p>
+                          <p className="text-xs text-[#81506F]">{n.mataPelajaran} &middot; {n.kelas} &middot; {n.jenis}</p>
+                        </div>
+                        <span className="font-extrabold text-xl text-[#59234F] shrink-0">{n.nilai}</span>
+                      </div>
+                    );
+                  })
+                )}
+              </Box>
+
+              {/* Rekap Nilai Per Kelas & Mata Pelajaran (Tugas + Kuis Milik Guru + Nilai Manual) */}
+              <Box
+                title="Rekap Nilai Kelas & Mata Pelajaran"
+                action={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => unduhRekapGuru("xlsx")}
+                      disabled={!rekapData || rekapData.allRowsCount === 0 || downloadingRekap !== null}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 transition disabled:opacity-40 cursor-pointer"
+                    >
+                      {downloadingRekap === "xlsx" ? "Menyiapkan Excel..." : "Unduh Excel"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => unduhRekapGuru("docx")}
+                      disabled={!rekapData || rekapData.allRowsCount === 0 || downloadingRekap !== null}
+                      className="px-3 py-1.5 rounded-xl bg-sky-700 text-white text-xs font-semibold hover:bg-sky-800 transition disabled:opacity-40 cursor-pointer"
+                    >
+                      {downloadingRekap === "docx" ? "Menyiapkan Word..." : "Unduh Word"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={unduhCsvRekapGuru}
+                      disabled={!rekapData || rekapData.rows.length === 0}
+                      className={btnGhost + " !text-xs font-semibold disabled:opacity-40"}
+                    >
+                      Unduh CSV
+                    </button>
+                  </div>
+                }
+              >
+                {errorExportRekap && (
+                  <div className="px-6 py-3 bg-red-50 border-b border-red-200 flex items-center justify-between gap-3 text-xs font-semibold text-red-700">
+                    <span>{errorExportRekap}</span>
+                    <button type="button" onClick={() => setErrorExportRekap("")} className="underline shrink-0">
+                      Tutup
+                    </button>
+                  </div>
+                )}
+
+                <div className="px-4 sm:px-6 py-4 border-b border-[#F0DCE8] bg-[#FFF9FC] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                  <Field label="Kelas">
+                    <select value={rekapKelas} onChange={(e) => setRekapKelas(e.target.value)} className={inputCls}>
+                      <option value="">Semua kelas</option>
+                      {kelasList.map((k) => (
+                        <option key={k._id} value={k.namaKelas}>{k.namaKelas}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Mata Pelajaran">
+                    <select value={rekapMapel} onChange={(e) => setRekapMapel(e.target.value)} className={inputCls}>
+                      <option value="">Semua mata pelajaran</option>
+                      {(daftarMapel.length ? daftarMapel : mapelList.map((m) => m.nama)).map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="KKM (0-100)">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={rekapKkm}
+                      onChange={(e) => {
+                        const v = e.target.value === "" ? 0 : Math.min(100, Math.max(0, Number(e.target.value)));
+                        setRekapKkm(Number.isFinite(v) ? v : 75);
+                      }}
+                      className={inputCls}
+                    />
+                  </Field>
+                  <div className="pb-2">
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={rekapHanyaRemed}
+                        onChange={(e) => setRekapHanyaRemed(e.target.checked)}
+                        className="h-4 w-4 rounded accent-[#D94383]"
+                      />
+                      <span className="text-xs font-semibold text-[#59234F]">Hanya tampilkan remed</span>
+                    </label>
+                  </div>
+                </div>
+
+                {rekapData && rekapData.allRowsCount > 0 && (
+                  <div className="px-4 sm:px-6 py-4 border-b border-[#F0DCE8] grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#FCF8FB]">
+                    <div className="p-3 rounded-xl bg-white border border-[#F0DCE8] text-center">
+                      <p className="text-[11px] font-semibold text-[#81506F]">Jumlah siswa</p>
+                      <p className="text-xl font-extrabold text-[#59234F] mt-1">{rekapData.ringkasan.jumlahSiswa}</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-white border border-[#F0DCE8] text-center">
+                      <p className="text-[11px] font-semibold text-[#81506F]">Tuntas (&ge; {rekapKkm})</p>
+                      <p className="text-xl font-extrabold text-green-600 mt-1">{rekapData.ringkasan.tuntas}</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-white border border-[#F0DCE8] text-center">
+                      <p className="text-[11px] font-semibold text-[#81506F]">Rata-rata</p>
+                      <p className="text-xl font-extrabold text-[#70295F] mt-1">{rekapData.ringkasan.rataRata}</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-red-50/70 border border-red-200 text-center">
+                      <p className="text-[11px] font-semibold text-red-700">Jumlah remed</p>
+                      <p className="text-xl font-extrabold text-red-700 mt-1">{rekapData.ringkasan.remed}</p>
+                    </div>
+                  </div>
+                )}
+
+                {loadingRekap ? (
+                  <Kosong text="Memuat rekap nilai..." />
+                ) : !rekapData || rekapData.rows.length === 0 ? (
+                  <Kosong
+                    text={
+                      rekapHanyaRemed && rekapData && rekapData.allRowsCount > 0
+                        ? "Tidak ada siswa remedial pada filter ini."
+                        : "Belum ada data nilai tugas, kuis, atau nilai manual untuk filter ini."
+                    }
+                  />
+                ) : (
+                  <div className="w-full overflow-x-auto">
+                    <table className="w-full text-sm min-w-[700px]">
+                      <thead>
+                        <tr className="text-left text-[#81506F] text-xs font-bold uppercase tracking-wider bg-[#FFF7FB] border-b border-[#F0DCE8]">
+                          {rekapData.columns.map((col) => (
+                            <th
+                              key={col.key}
+                              className={`px-4 py-3 ${
+                                col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"
+                              }`}
+                            >
+                              {col.label}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rekapData.rows.map((r) => (
+                          <tr
+                            key={r.siswaId}
+                            className={`border-b border-[#F9EAF2] last:border-0 transition ${
+                              r.isRemed ? "bg-red-50/60 hover:bg-red-50" : "hover:bg-[#FFF7FB]"
+                            }`}
+                          >
+                            {rekapData.columns.map((col) => {
+                              if (col.key === "keterangan") {
+                                return (
+                                  <td key={col.key} className="px-4 py-3.5 text-center">
+                                    {r.isRemed ? (
+                                      <span className="inline-block px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200 text-xs font-bold">
+                                        Remed
+                                      </span>
+                                    ) : (
+                                      <span className="inline-block px-2.5 py-0.5 rounded-full bg-green-50 text-green-700 border border-green-200 text-xs font-bold">
+                                        Tuntas
+                                      </span>
+                                    )}
+                                  </td>
+                                );
+                              }
+                              const val = r.values[col.key];
+                              const isNum = typeof val === "number" && Number.isFinite(val);
+                              const isBelow = Boolean(col.isScore && isNum && val < rekapKkm);
+                              return (
+                                <td
+                                  key={col.key}
+                                  className={`px-4 py-3.5 ${
+                                    col.key === "nama" ? "font-bold text-[#59234F]" : "text-[#81506F]"
+                                  } ${
+                                    col.key === "no"
+                                      ? "text-center text-xs text-[#B596AA] font-semibold"
+                                      : isNum || col.isNumeric
+                                        ? "text-right font-bold"
+                                        : "text-left text-xs"
+                                  } ${isBelow ? "text-red-600" : isNum ? "text-[#59234F]" : ""}`}
+                                >
+                                  {val === null || val === undefined ? "-" : val}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Box>
+            </div>
           )}
 
           {/* ===== PROFIL ===== */}

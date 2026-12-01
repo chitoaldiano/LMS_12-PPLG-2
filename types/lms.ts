@@ -45,6 +45,7 @@ export interface MataPelajaranItem {
   kode?: string;
   kelompok: "Umum" | "Kejuruan" | string;
   jurusan?: string;
+  kkm?: number;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -128,6 +129,7 @@ export interface AttemptItem {
   benar?: number;
   salah?: number;
   kosong?: number;
+  pelanggaran?: number;
   waktuSelesai: string | Date;
 }
 
@@ -139,10 +141,12 @@ export interface KuisItem {
   kelas: string;
   guru: GuruPopulated | string;
   durasiMenit: number;
+  acak?: boolean;
   soal: SoalItem[];
   attempts?: AttemptItem[];
   attemptSaya?: AttemptItem | null;
   sudahDikerjakan?: boolean;
+  sedangBerjalan?: boolean;
   jumlahSoal?: number;
   status?: "aktif" | "nonaktif";
   createdAt?: string;

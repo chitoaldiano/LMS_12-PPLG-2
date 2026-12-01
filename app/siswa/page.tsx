@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import ThemeToggle from "@/components/ThemeToggle";
 import type {
@@ -33,13 +33,6 @@ const NAV = [
   ["pengumuman", "Pengumuman"],
   ["profil", "Profil"],
 ];
-
-function fmtWaktu(detik: number | null | undefined): string {
-  if (detik == null) return "";
-  const m = Math.floor(detik / 60);
-  const s = detik % 60;
-  return `${m}:${s.toString().padStart(2, "0")}`;
-}
 
 const fmt = (d: string | Date | undefined | null) =>
   d ? new Date(d).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }) : "-";
@@ -96,16 +89,6 @@ function Pengumuman({ list }: { list: PengumumanItem[] }) {
   );
 }
 
-interface KuisAktifState extends KuisItem {
-  waktuBerakhir?: number;
-  jawabanSaya: (number | null)[];
-}
-
-interface HasilKuisState {
-  selesai: boolean;
-  otomatis?: boolean;
-}
-
 export default function SiswaDashboard() {
   const router = useRouter();
   const [user, setUser] = useState<UserItem | null>(null);
@@ -122,10 +105,7 @@ export default function SiswaDashboard() {
 
   // ==== Kuis / Ujian Online ====
   const [kuisList, setKuisList] = useState<KuisItem[]>([]);
-  const [kuisAktif, setKuisAktif] = useState<KuisAktifState | null>(null);
-  const [hasilKuis, setHasilKuis] = useState<HasilKuisState | null>(null);
-  const [sisaDetik, setSisaDetik] = useState<number | null>(null);
-  const kumpulkanKuisRef = useRef<(otomatis?: boolean) => void>(() => {});
+  const [kuisNotif, setKuisNotif] = useState("");
 
   // ==== Preview materi (PDF) ====
   const [previewMateri, setPreviewMateri] = useState<string | null>(null);
@@ -150,6 +130,21 @@ export default function SiswaDashboard() {
       }
     };
     handleHash();
+
+    const sp = new URLSearchParams(window.location.search);
+    const tab = (sp.get("tab") || "").toLowerCase();
+    const pesanQuery = sp.get("pesan");
+    if (["beranda", "materi", "tugas", "kuis", "nilai", "pengumuman", "profil"].includes(tab)) {
+      setNav(tab);
+    }
+    if (pesanQuery === "sudah-dikerjakan") {
+      setNav("kuis");
+      setKuisNotif("Kuis ini sudah pernah kamu kerjakan dan tidak dapat dibuka kembali.");
+    }
+    if (tab || pesanQuery) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+    }
+
     window.addEventListener("hashchange", handleHash);
     return () => window.removeEventListener("hashchange", handleHash);
   }, []);
@@ -197,109 +192,6 @@ export default function SiswaDashboard() {
     setKuisList(q);
     setLoading(false);
   }
-
-  // Mulai kerjakan kuis (kuis yang sudah dikerjakan tidak bisa dibuka lagi)
-  async function mulaiKuis(k: KuisItem) {
-    if (!user) return;
-    if (k.sudahDikerjakan) return;
-
-    const res = await fetch(`/api/kuis/${k._id}?siswa=${user._id}`);
-    const r = await res.json();
-    if (!r.success) return;
-    const d = r.data;
-
-    // Jika server menyatakan sudah dikerjakan, jangan buka lembar soal
-    if (d.sudahDikerjakan) {
-      muat(user);
-      return;
-    }
-
-    setHasilKuis(null);
-    setKuisAktif({
-      ...d,
-      waktuBerakhir: Date.now() + d.durasiMenit * 60 * 1000,
-      jawabanSaya: Array(d.soal.length).fill(null),
-    });
-  }
-
-  function pilihJawabanKuis(i: number, idx: number) {
-    if (hasilKuis?.selesai) return;
-    setKuisAktif((prev) => {
-      if (!prev) return null;
-      const jawabanSaya = [...prev.jawabanSaya];
-      jawabanSaya[i] = idx;
-      return { ...prev, jawabanSaya };
-    });
-    // Hapus pesan peringatan jika sebelumnya muncul
-    setPesan((prev) => ({ ...prev, kuis: "" }));
-  }
-
-  async function kumpulkanKuis(otomatis = false) {
-    if (!kuisAktif || hasilKuis?.selesai || !user) return;
-
-    // Validasi pengerjaan manual: kuis belum boleh dikumpulkan jika belum semua soal dijawab
-    if (!otomatis) {
-      const belumDijawab = kuisAktif.jawabanSaya
-        .map((j, idx) => (j == null || j === -1 ? idx + 1 : null))
-        .filter((idx): idx is number => idx !== null);
-
-      if (belumDijawab.length > 0) {
-        const daftarNomor =
-          belumDijawab.slice(0, 8).join(", ") +
-          (belumDijawab.length > 8 ? ` dan ${belumDijawab.length - 8} soal lainnya` : "");
-        setPesan((prev) => ({
-          ...prev,
-          kuis: `Jawaban belum siap dikumpulkan karena kamu belum selesai mengerjakan kuis! Masih ada ${belumDijawab.length} soal yang belum dijawab (Nomor: ${daftarNomor}). Harap selesaikan seluruh soal terlebih dahulu.`,
-        }));
-        return;
-      }
-    }
-
-    const jawaban = kuisAktif.jawabanSaya.map((j) => (j == null ? -1 : j));
-    const res = await fetch(`/api/kuis/${kuisAktif._id}/kumpul`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ siswaId: user._id, jawaban, otomatis }),
-    });
-    const r = await res.json();
-
-    if (r.success) {
-      // Nilai dirahasiakan: hanya set selesai tanpa memuat skor, poin, benar, atau pembahasan
-      setHasilKuis({ selesai: true, otomatis });
-      muat(user);
-    } else {
-      setPesan((prev) => ({ ...prev, kuis: r.message }));
-    }
-  }
-
-  function tutupKuis() {
-    setKuisAktif(null);
-    setHasilKuis(null);
-    setSisaDetik(null);
-  }
-
-  useEffect(() => {
-    kumpulkanKuisRef.current = kumpulkanKuis;
-  });
-
-  useEffect(() => {
-    if (!kuisAktif || hasilKuis?.selesai || !kuisAktif.waktuBerakhir) return;
-    let interval: ReturnType<typeof setInterval> | null = null;
-    const tick = () => {
-      const sisa = Math.max(0, Math.round((kuisAktif.waktuBerakhir! - Date.now()) / 1000));
-      setSisaDetik(sisa);
-      if (sisa <= 0) {
-        if (interval) clearInterval(interval);
-        kumpulkanKuisRef.current(true);
-      }
-    };
-    tick();
-    interval = setInterval(tick, 1000);
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kuisAktif?._id, hasilKuis?.selesai, kuisAktif?.waktuBerakhir]);
 
   function pilihFile(t: TugasItem, e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -421,15 +313,6 @@ export default function SiswaDashboard() {
     ["Rata-rata nilai", rata],
     ["Pengumuman", pengumuman.length],
   ];
-
-  // Status kelengkapan jawaban kuis aktif
-  const kuisAktifBelumDijawab = kuisAktif
-    ? kuisAktif.jawabanSaya
-        .map((j, idx) => (j == null || j === -1 ? idx + 1 : null))
-        .filter((idx): idx is number => idx !== null)
-    : [];
-  const kuisAktifTerjawab = kuisAktif ? kuisAktif.soal.length - kuisAktifBelumDijawab.length : 0;
-  const kuisAktifSiapKumpul = kuisAktif ? kuisAktifBelumDijawab.length === 0 : false;
 
   return (
     <div className="flex h-dvh min-h-0 w-full overflow-hidden bg-[#FFF7FB] text-[#59234F]">
@@ -1015,177 +898,51 @@ export default function SiswaDashboard() {
         )}
 
         {nav === "kuis" && (
-          kuisAktif ? (
-            hasilKuis?.selesai ? (
-              /* Layar Konfirmasi Selesai Mengerjakan (RAHASIA: Tanpa Nilai, Skor, Poin, atau Pembahasan) */
-              <div className="bg-white rounded-2xl border border-[#F0DCE8] shadow-sm overflow-hidden p-8 sm:p-12 text-center max-w-xl mx-auto my-6">
-                <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-green-50 text-green-600 flex items-center justify-center">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="w-8 h-8">
-                    <path d="M20 6 9 17l-5-5" />
-                  </svg>
-                </div>
-                <h2 className="text-xl sm:text-2xl font-bold text-[#59234F]">Jawabanmu sudah terkirim.</h2>
-                <p className="text-sm sm:text-base text-[#81506F] mt-2">Nilai akan diberikan oleh gurumu.</p>
-                {hasilKuis.otomatis && (
-                  <p className="text-xs text-[#B596AA] mt-2 italic">
-                    Waktu pengerjaan telah habis dan lembar jawabanmu otomatis terkirim.
-                  </p>
-                )}
-                <div className="mt-8">
-                  <button
-                    onClick={tutupKuis}
-                    className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#70295F] to-[#913B7E] text-white text-sm font-semibold shadow-sm hover:from-[#5E2250] hover:to-[#7E326D] transition"
-                  >
-                    Kembali ke Daftar Kuis
-                  </button>
-                </div>
+          <Box title="Kuis & Ujian Online">
+            {kuisNotif && (
+              <div className="mx-6 mt-4 p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs sm:text-sm text-amber-900 flex items-center justify-between gap-3">
+                <span className="font-semibold">{kuisNotif}</span>
+                <button
+                  type="button"
+                  onClick={() => setKuisNotif("")}
+                  className="text-xs font-bold underline shrink-0"
+                >
+                  Tutup
+                </button>
               </div>
+            )}
+            {loading ? (
+              <Kosong text="Memuat..." />
+            ) : kuisList.length === 0 ? (
+              <Kosong text="Belum ada kuis untuk kelasmu." />
             ) : (
-              /* Lembar Pengerjaan Soal Kuis */
-              <div className="bg-white rounded-2xl border border-[#F0DCE8] shadow-sm overflow-hidden">
-                <div className="px-6 py-4 border-b border-[#F0DCE8] flex items-center justify-between gap-4 flex-wrap">
+              kuisList.map((k) => (
+                <div key={k._id} className="px-6 py-4 border-b border-[#F9EAF2] last:border-0 flex items-center justify-between gap-4 flex-wrap">
                   <div>
-                    <h2 className="font-semibold text-[#59234F]">{kuisAktif.judul}</h2>
+                    <p className="font-semibold text-[#59234F]">{k.judul}</p>
                     <p className="text-xs text-[#B596AA] mt-0.5">
-                      {kuisAktif.mataPelajaran} &middot; {typeof kuisAktif.guru === "object" && kuisAktif.guru !== null ? (kuisAktif.guru as GuruPopulated).nama : "Guru"}
+                      {k.mataPelajaran} &middot; {k.jumlahSoal || k.soal?.length || 0} soal &middot; {k.durasiMenit} menit
                     </p>
                   </div>
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <span className="px-3 py-1.5 rounded-xl bg-[#FCE4F0] text-[#70295F] text-xs font-bold">
-                      {kuisAktifTerjawab} / {kuisAktif.soal.length} Terjawab
-                    </span>
-                    {kuisAktifSiapKumpul ? (
-                      <span className="px-3 py-1.5 rounded-xl bg-green-50 text-green-700 border border-green-200 text-xs font-bold">
-                        ✓ Siap Dikumpulkan
+                  <div className="flex items-center gap-3">
+                    {k.sudahDikerjakan ? (
+                      <span className="px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 text-xs font-semibold">
+                        Sudah dikerjakan
                       </span>
                     ) : (
-                      <span className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-bold">
-                        {kuisAktifBelumDijawab.length} Soal Belum Dijawab
-                      </span>
-                    )}
-                    {sisaDetik != null && (
-                      <span className={`px-3 py-1.5 rounded-xl text-sm font-semibold ${sisaDetik < 60 ? "bg-red-50 text-red-600 animate-pulse" : "bg-[#FFF7FB] text-[#59234F]"}`}>
-                        Sisa waktu: {fmtWaktu(sisaDetik)}
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => router.push(`/ujian/${k._id}`)}
+                        className="px-4 py-2 rounded-lg bg-[#59234F] text-white text-sm font-medium hover:bg-[#D85A93] hover:text-[#59234F] transition cursor-pointer"
+                      >
+                        Kerjakan
+                      </button>
                     )}
                   </div>
                 </div>
-
-                <div className="px-6 py-5 space-y-6">
-                  {kuisAktif.soal.map((s, i: number) => {
-                    const sudahDijawab = kuisAktif.jawabanSaya[i] != null && kuisAktif.jawabanSaya[i] !== -1;
-                    return (
-                      <div key={i} className="border-b border-[#F9EAF2] pb-5 last:border-0 last:pb-0">
-                        <div className="flex items-start justify-between gap-2 mb-3">
-                          <p className="font-medium text-[#59234F]">
-                            {i + 1}. {s.pertanyaan}
-                          </p>
-                          {!sudahDijawab && (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 shrink-0">
-                              Belum dijawab
-                            </span>
-                          )}
-                        </div>
-                        <div className="space-y-2 pl-2">
-                          {s.pilihan.map((opsi: string, idx: number) => {
-                            const terpilih = kuisAktif.jawabanSaya[i] === idx;
-                            return (
-                              <button
-                                key={idx}
-                                type="button"
-                                onClick={() => pilihJawabanKuis(i, idx)}
-                                className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-sm transition flex items-center gap-2.5 ${
-                                  terpilih
-                                    ? "border-[#70295F] bg-[#FCE4F0] text-[#70295F] font-semibold shadow-xs"
-                                    : "border-[#F0DCE8] text-[#59234F] hover:bg-[#FFF7FB]"
-                                }`}
-                              >
-                                <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
-                                  terpilih ? "bg-[#70295F] text-white" : "bg-[#F0DCE8] text-[#70295F]"
-                                }`}>
-                                  {String.fromCharCode(65 + idx)}
-                                </span>
-                                <span>{opsi}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Banner Peringatan jika belum selesai dikerjakan saat mencoba mengumpulkan */}
-                {pesan.kuis && (
-                  <div className="mx-6 mb-4 p-4 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-900 flex items-start gap-3 shadow-xs">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-5 h-5 text-amber-600 shrink-0 mt-0.5">
-                      <path d="M12 9v4M12 17h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
-                    </svg>
-                    <div className="flex-1">
-                      <p className="font-bold text-sm text-amber-800">Jawaban Belum Siap Dikumpulkan</p>
-                      <p className="mt-1 leading-relaxed text-amber-700">{pesan.kuis}</p>
-                    </div>
-                  </div>
-                )}
-
-                <div className="px-6 py-4 border-t border-[#F0DCE8] flex items-center justify-between gap-3 flex-wrap">
-                  <button onClick={tutupKuis} className="px-4 py-2 rounded-lg border border-[#E8C9DA] text-sm font-medium text-[#59234F] hover:bg-[#FFF7FB] transition">
-                    Batal
-                  </button>
-                  <div className="flex items-center gap-3 ml-auto">
-                    {!kuisAktifSiapKumpul && (
-                      <span className="text-xs text-amber-700 font-semibold hidden sm:inline">
-                        {kuisAktifBelumDijawab.length} soal belum selesai
-                      </span>
-                    )}
-                    <button
-                      onClick={() => kumpulkanKuis(false)}
-                      className={`px-5 py-2.5 rounded-xl text-white text-sm font-semibold shadow-sm transition flex items-center gap-2 ${
-                        kuisAktifSiapKumpul
-                          ? "bg-gradient-to-r from-[#70295F] to-[#913B7E] hover:from-[#5E2250] hover:to-[#7E326D]"
-                          : "bg-[#8D587B] hover:bg-[#70295F] cursor-pointer"
-                      }`}
-                    >
-                      Kumpulkan Jawaban
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )
-          ) : (
-            <Box title="Kuis & Ujian Online">
-              {loading ? (
-                <Kosong text="Memuat..." />
-              ) : kuisList.length === 0 ? (
-                <Kosong text="Belum ada kuis untuk kelasmu." />
-              ) : (
-                kuisList.map((k) => (
-                  <div key={k._id} className="px-6 py-4 border-b border-[#F9EAF2] last:border-0 flex items-center justify-between gap-4 flex-wrap">
-                    <div>
-                      <p className="font-semibold text-[#59234F]">{k.judul}</p>
-                      <p className="text-xs text-[#B596AA] mt-0.5">
-                        {k.mataPelajaran} &middot; {k.jumlahSoal || k.soal?.length || 0} soal &middot; {k.durasiMenit} menit
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      {k.sudahDikerjakan ? (
-                        <span className="px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 text-xs font-semibold">
-                          Sudah dikerjakan
-                        </span>
-                      ) : (
-                        <button
-                          onClick={() => mulaiKuis(k)}
-                          className="px-4 py-2 rounded-lg bg-[#59234F] text-white text-sm font-medium hover:bg-[#D85A93] hover:text-[#59234F] transition"
-                        >
-                          Kerjakan
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))
-              )}
-            </Box>
-          )
+              ))
+            )}
+          </Box>
         )}
 
         {nav === "nilai" && (

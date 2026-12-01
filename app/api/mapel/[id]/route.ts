@@ -13,11 +13,17 @@ export async function PUT(request: Request, { params }: Params) {
     const { id } = await params;
     const body = await request.json();
 
+    const kkmRaw = body.kkm === undefined || body.kkm === "" || body.kkm === null ? 75 : Number(body.kkm);
+    if (!Number.isFinite(kkmRaw) || kkmRaw < 0 || kkmRaw > 100) {
+      return Response.json({ success: false, message: "KKM harus berupa angka antara 0 sampai 100" }, { status: 400 });
+    }
+
     // Nama sengaja tidak diambil dari body: nama dipakai sebagai penghubung ke data lain
     const dataUpdate: any = {
       kode: body.kode || "",
       kelompok: body.kelompok || "Umum",
       jurusan: body.jurusan || "",
+      kkm: kkmRaw,
     };
 
     const hasil = await MataPelajaran.findByIdAndUpdate(id, { $set: dataUpdate }, { new: true, runValidators: true });

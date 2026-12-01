@@ -37,11 +37,17 @@ export async function POST(request: Request) {
       );
     }
 
+    const kkmRaw = body.kkm === undefined || body.kkm === "" || body.kkm === null ? 75 : Number(body.kkm);
+    if (!Number.isFinite(kkmRaw) || kkmRaw < 0 || kkmRaw > 100) {
+      return Response.json({ success: false, message: "KKM harus berupa angka antara 0 sampai 100" }, { status: 400 });
+    }
+
     const baru = await MataPelajaran.create({
       nama,
       kode: body.kode || undefined,
       kelompok: body.kelompok || "Umum",
       jurusan: body.jurusan || undefined,
+      kkm: kkmRaw,
     });
 
     return Response.json({ success: true, data: baru }, { status: 201 });

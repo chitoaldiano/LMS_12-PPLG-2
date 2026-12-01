@@ -11,6 +11,7 @@ export interface IMataPelajaran extends Document {
   kode?: string;
   kelompok: "Umum" | "Kejuruan";
   jurusan?: string;
+  kkm: number;
 }
 
 const MataPelajaranSchema = new Schema<IMataPelajaran>(
@@ -34,6 +35,12 @@ const MataPelajaranSchema = new Schema<IMataPelajaran>(
     jurusan: {
       type: String, // contoh: PPLG (kosong = berlaku untuk semua jurusan)
       trim: true,
+    },
+    kkm: {
+      type: Number,
+      min: 0,
+      max: 100,
+      default: 75,
     },
   },
   { timestamps: true, collection: "mapel" }

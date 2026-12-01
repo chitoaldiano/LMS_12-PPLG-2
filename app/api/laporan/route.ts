@@ -26,9 +26,9 @@ export async function GET(request: Request) {
       const hasil: any[] = [];
       const seen = new Set<string>();
 
-      // A. Dari koleksi Nilai (penilaian manual / rekap nilai)
-      const dataNilai = await Nilai.find({})
-        .populate("siswa", "nama kelas jurusan")
+      // A. Dari koleksi Nilai (penilaian manual / rekap nilai; kuis dirahasiakan sehingga dikecualikan)
+      const dataNilai = await Nilai.find({ jenis: { $ne: "kuis" } })
+        .populate("siswa", "nama nis kelas jurusan")
         .populate("guru", "nama")
         .lean();
 
@@ -40,6 +40,7 @@ export async function GET(request: Request) {
         hasil.push({
           id: idStr,
           siswa: siswaObj.nama || "Siswa",
+          nis: siswaObj.nis || "-",
           kelas: n.kelas || siswaObj.kelas || "-",
           jurusan: n.jurusan || siswaObj.jurusan || "-",
           mataPelajaran: n.mataPelajaran || "-",
@@ -55,7 +56,7 @@ export async function GET(request: Request) {
       // B. Dari Tugas (pengumpulan tugas yang sudah diberi nilai)
       const dataTugas = await Tugas.find({ "submissions.nilai": { $ne: null } })
         .populate("guru", "nama")
-        .populate("submissions.siswa", "nama kelas jurusan")
+        .populate("submissions.siswa", "nama nis kelas jurusan")
         .lean();
 
       for (const t of dataTugas as any[]) {
@@ -70,6 +71,7 @@ export async function GET(request: Request) {
               hasil.push({
                 id: key,
                 siswa: siswaObj.nama || "Siswa",
+                nis: siswaObj.nis || "-",
                 kelas: t.kelas || siswaObj.kelas || "-",
                 jurusan: siswaObj.jurusan || "-",
                 mataPelajaran: t.mataPelajaran || "-",

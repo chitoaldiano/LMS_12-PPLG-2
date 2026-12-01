@@ -24,7 +24,8 @@ export async function GET(request: Request) {
         .sort({ createdAt: -1 })
         .lean();
 
-      const dataGuru = listGuru.map(({ attempts = [], soal = [], ...k }: any) => {
+      const dataGuru = listGuru.map(({ attempts = [], soal = [], sesi: _sesi, ...k }: any) => {
+        void _sesi;
         return {
           ...k,
           jumlahSoal: soal.length,

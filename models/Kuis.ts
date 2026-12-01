@@ -20,7 +20,19 @@ export interface IAttempt {
   benar: number; // jumlah soal benar
   salah: number; // jumlah soal salah
   kosong: number; // jumlah soal kosong
+  pelanggaran?: number; // jumlah pelanggaran ringan (pindah tab / keluar fullscreen)
   waktuSelesai: Date;
+}
+
+export interface ISesi {
+  siswa: Types.ObjectId;
+  mulai: Date;
+  berakhir: Date;
+  jawaban: number[]; // index jawaban siswa per soal asli (-1 = kosong)
+  ragu: number[]; // daftar index soal asli yang ditandai ragu-ragu
+  pelanggaran: number;
+  urutanSoal?: number[]; // opsional: permutasi index soal asli jika kuis.acak === true
+  urutanPilihan?: number[][]; // opsional: permutasi index pilihan asli per soal asli
 }
 
 export interface IKuis extends Document {
@@ -30,7 +42,9 @@ export interface IKuis extends Document {
   kelas: string;
   guru: Types.ObjectId;
   durasiMenit: number;
+  acak?: boolean;
   soal: ISoal[];
+  sesi: ISesi[];
   attempts: IAttempt[];
   status: "aktif" | "nonaktif";
   createdAt?: Date;
@@ -58,7 +72,22 @@ const AttemptSchema = new Schema<IAttempt>(
     benar: { type: Number, default: 0 },
     salah: { type: Number, default: 0 },
     kosong: { type: Number, default: 0 },
+    pelanggaran: { type: Number, default: 0 },
     waktuSelesai: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
+const SesiSchema = new Schema<ISesi>(
+  {
+    siswa: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    mulai: { type: Date, required: true },
+    berakhir: { type: Date, required: true },
+    jawaban: { type: [Number], default: [] },
+    ragu: { type: [Number], default: [] },
+    pelanggaran: { type: Number, default: 0 },
+    urutanSoal: { type: [Number], default: undefined },
+    urutanPilihan: { type: [[Number]], default: undefined },
   },
   { _id: false }
 );
@@ -71,7 +100,9 @@ const KuisSchema = new Schema<IKuis>(
     kelas: { type: String, required: true },
     guru: { type: Schema.Types.ObjectId, ref: "User", required: true },
     durasiMenit: { type: Number, default: 30 },
+    acak: { type: Boolean, default: false },
     soal: { type: [SoalSchema], required: true },
+    sesi: { type: [SesiSchema], default: [] },
     attempts: [AttemptSchema],
     status: { type: String, enum: ["aktif", "nonaktif"], default: "aktif" },
   },
