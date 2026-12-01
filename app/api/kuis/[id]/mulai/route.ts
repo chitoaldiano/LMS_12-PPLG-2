@@ -76,8 +76,25 @@ export async function POST(request: Request, { params }: Params) {
 
     if (!sesi) {
       const mulai = new Date();
+      const deadlineMs = kuisAwal.deadline ? new Date(kuisAwal.deadline).getTime() : null;
+      if (deadlineMs !== null && !Number.isNaN(deadlineMs) && mulai.getTime() > deadlineMs) {
+        return Response.json(
+          {
+            success: false,
+            lewatDeadline: true,
+            message: "Batas waktu pengerjaan (deadline) kuis ini telah berakhir.",
+          },
+          { status: 403 }
+        );
+      }
+
       const durasiMs = Math.max(1, Number(kuisAwal.durasiMenit) || 30) * 60 * 1000;
-      const berakhir = new Date(mulai.getTime() + durasiMs);
+      const berakhirDurasiMs = mulai.getTime() + durasiMs;
+      const berakhirMs =
+        deadlineMs !== null && !Number.isNaN(deadlineMs)
+          ? Math.min(berakhirDurasiMs, deadlineMs)
+          : berakhirDurasiMs;
+      const berakhir = new Date(berakhirMs);
       const jumlahSoal = Array.isArray(kuisAwal.soal) ? kuisAwal.soal.length : 0;
 
       const newSesi: ISesi = {
@@ -145,6 +162,7 @@ export async function POST(request: Request, { params }: Params) {
         mataPelajaran: kuisDok.mataPelajaran,
         kelas: kuisDok.kelas,
         durasiMenit: kuisDok.durasiMenit,
+        deadline: kuisDok.deadline || null,
         guru: kuisDok.guru,
         soal,
         jawaban,

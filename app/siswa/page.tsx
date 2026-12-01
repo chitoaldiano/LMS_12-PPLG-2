@@ -37,6 +37,9 @@ const NAV = [
 const fmt = (d: string | Date | undefined | null) =>
   d ? new Date(d).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }) : "-";
 
+const fmtJam = (d: string | Date | undefined | null) =>
+  d ? new Date(d).toLocaleString("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "-";
+
 function waktuRelatif(tanggal: string | Date | undefined | null): string {
   if (!tanggal) return "";
   const detik = Math.floor((Date.now() - new Date(tanggal).getTime()) / 1000);
@@ -916,31 +919,44 @@ export default function SiswaDashboard() {
             ) : kuisList.length === 0 ? (
               <Kosong text="Belum ada kuis untuk kelasmu." />
             ) : (
-              kuisList.map((k) => (
-                <div key={k._id} className="px-6 py-4 border-b border-[#F9EAF2] last:border-0 flex items-center justify-between gap-4 flex-wrap">
-                  <div>
-                    <p className="font-semibold text-[#59234F]">{k.judul}</p>
-                    <p className="text-xs text-[#B596AA] mt-0.5">
-                      {k.mataPelajaran} &middot; {k.jumlahSoal || k.soal?.length || 0} soal &middot; {k.durasiMenit} menit
-                    </p>
+              kuisList.map((k) => {
+                const lewatDeadline =
+                  !k.sudahDikerjakan &&
+                  !k.sedangBerjalan &&
+                  !!k.deadline &&
+                  new Date(k.deadline).getTime() < Date.now();
+
+                return (
+                  <div key={k._id} className="px-6 py-4 border-b border-[#F9EAF2] last:border-0 flex items-center justify-between gap-4 flex-wrap">
+                    <div>
+                      <p className="font-semibold text-[#59234F]">{k.judul}</p>
+                      <p className="text-xs text-[#B596AA] mt-0.5">
+                        {k.mataPelajaran} &middot; {k.jumlahSoal || k.soal?.length || 0} soal &middot; {k.durasiMenit} menit
+                        {k.deadline ? ` · Deadline ${fmtJam(k.deadline)}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      {k.sudahDikerjakan ? (
+                        <span className="px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 text-xs font-semibold">
+                          Sudah dikerjakan
+                        </span>
+                      ) : lewatDeadline ? (
+                        <span className="px-3 py-1.5 rounded-full bg-red-50 text-red-600 text-xs font-semibold">
+                          Lewat deadline
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => router.push(`/ujian/${k._id}`)}
+                          className="px-4 py-2 rounded-lg bg-[#59234F] text-white text-sm font-medium hover:bg-[#D85A93] hover:text-[#59234F] transition cursor-pointer"
+                        >
+                          {k.sedangBerjalan ? "Lanjutkan" : "Kerjakan"}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    {k.sudahDikerjakan ? (
-                      <span className="px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 text-xs font-semibold">
-                        Sudah dikerjakan
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => router.push(`/ujian/${k._id}`)}
-                        className="px-4 py-2 rounded-lg bg-[#59234F] text-white text-sm font-medium hover:bg-[#D85A93] hover:text-[#59234F] transition cursor-pointer"
-                      >
-                        Kerjakan
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </Box>
         )}

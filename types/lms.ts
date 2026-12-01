@@ -141,6 +141,7 @@ export interface KuisItem {
   kelas: string;
   guru: GuruPopulated | string;
   durasiMenit: number;
+  deadline?: string | Date | null;
   acak?: boolean;
   soal: SoalItem[];
   attempts?: AttemptItem[];

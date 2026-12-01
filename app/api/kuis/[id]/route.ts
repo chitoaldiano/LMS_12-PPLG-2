@@ -77,6 +77,19 @@ export async function GET(request: Request, { params }: Params) {
       }
 
       const sesiAktif = kuis.sesi?.find((s: any) => String(s.siswa) === siswa);
+      const deadlineMs = kuis.deadline ? new Date(kuis.deadline).getTime() : null;
+      const lewatDeadline = deadlineMs !== null && !Number.isNaN(deadlineMs) && Date.now() > deadlineMs;
+
+      if (!sesiAktif && lewatDeadline) {
+        return Response.json(
+          {
+            success: false,
+            lewatDeadline: true,
+            message: "Batas waktu pengerjaan (deadline) kuis ini telah berakhir.",
+          },
+          { status: 403 }
+        );
+      }
 
       return Response.json({
         success: true,
@@ -87,6 +100,7 @@ export async function GET(request: Request, { params }: Params) {
           mataPelajaran: kuis.mataPelajaran,
           kelas: kuis.kelas,
           durasiMenit: kuis.durasiMenit,
+          deadline: kuis.deadline || null,
           guru: kuis.guru,
           jumlahSoal: Array.isArray(kuis.soal) ? kuis.soal.length : 0,
           sudahDikerjakan: false,

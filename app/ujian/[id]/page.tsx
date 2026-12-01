@@ -13,6 +13,7 @@ interface InfoKuis {
   mataPelajaran: string;
   kelas: string;
   durasiMenit: number;
+  deadline?: string | null;
   jumlahSoal: number;
   guru?: { _id?: string; nama?: string } | string;
   sudahDikerjakan?: boolean;
@@ -38,6 +39,17 @@ function fmtMmSs(totalDetik: number | null): string {
   const menit = Math.floor(clamped / 60);
   const detik = clamped % 60;
   return `${String(menit).padStart(2, "0")}:${String(detik).padStart(2, "0")}`;
+}
+
+function fmtDeadline(d: string | null | undefined): string {
+  if (!d) return "-";
+  return new Date(d).toLocaleString("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function getBackupKey(kuisId: string, siswaId: string): string {
@@ -359,6 +371,7 @@ export default function HalamanUjianCBT() {
           mataPelajaran: d.mataPelajaran,
           kelas: d.kelas,
           durasiMenit: d.durasiMenit,
+          deadline: d.deadline || null,
           jumlahSoal: soalServer.length,
           guru: d.guru,
         });
@@ -681,6 +694,13 @@ export default function HalamanUjianCBT() {
                 </div>
               </div>
 
+              {infoKuis.deadline && (
+                <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 flex items-center justify-between gap-3 flex-wrap">
+                  <span className="text-xs font-semibold text-amber-900">Batas Waktu Pengumpulan (Deadline)</span>
+                  <span className="text-xs sm:text-sm font-bold text-amber-950">{fmtDeadline(infoKuis.deadline)}</span>
+                </div>
+              )}
+
               {infoKuis.deskripsi && (
                 <div className="p-4 rounded-xl bg-[#FFF9FC] border border-[#F0DCE8]">
                   <p className="text-xs font-bold uppercase tracking-wider text-[#81506F] mb-1">Catatan Guru</p>
@@ -701,7 +721,7 @@ export default function HalamanUjianCBT() {
                   </li>
                   <li className="flex items-start gap-2.5">
                     <span className="mt-1.5 w-2 h-2 rounded-full bg-[#D94383] shrink-0" />
-                    <span>Jawaban Anda tersimpan secara otomatis dan akan dikumpulkan otomatis saat waktu habis.</span>
+                    <span>Jawaban Anda tersimpan secara otomatis dan akan dikumpulkan otomatis saat waktu habis{infoKuis.deadline ? " atau melewati deadline" : ""}.</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <span className="mt-1.5 w-2 h-2 rounded-full bg-[#D94383] shrink-0" />

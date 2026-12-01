@@ -49,8 +49,9 @@ export async function GET(request: Request) {
       .sort({ createdAt: -1 })
       .lean();
 
-    const dataSiswa = listSiswa.map(({ attempts = [], soal = [], ...k }: any) => {
+    const dataSiswa = listSiswa.map(({ attempts = [], soal = [], sesi = [], ...k }: any) => {
       const punyaku = siswa ? attempts.find((a: any) => String(a.siswa) === siswa) : null;
+      const sesiKu = siswa ? sesi.find((s: any) => String(s.siswa) === siswa) : null;
       return {
         _id: k._id,
         judul: k.judul,
@@ -58,11 +59,13 @@ export async function GET(request: Request) {
         mataPelajaran: k.mataPelajaran,
         kelas: k.kelas,
         durasiMenit: k.durasiMenit,
+        deadline: k.deadline || null,
         guru: k.guru,
         status: k.status,
         createdAt: k.createdAt,
         jumlahSoal: soal.length,
         sudahDikerjakan: !!punyaku,
+        sedangBerjalan: !!sesiKu,
       };
     });
 
@@ -76,6 +79,15 @@ export async function POST(request: Request) {
   try {
     await connectDB();
     const body = await request.json();
+    if (body?.deadline) {
+      const parsedDeadline = new Date(body.deadline);
+      if (Number.isNaN(parsedDeadline.getTime())) {
+        return Response.json({ success: false, message: "Format deadline tidak valid" }, { status: 400 });
+      }
+      body.deadline = parsedDeadline;
+    } else {
+      body.deadline = null;
+    }
     const baru = await Kuis.create(body);
     return Response.json({ success: true, data: baru }, { status: 201 });
   } catch (error: any) {

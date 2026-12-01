@@ -42,6 +42,7 @@ export interface IKuis extends Document {
   kelas: string;
   guru: Types.ObjectId;
   durasiMenit: number;
+  deadline?: Date | null;
   acak?: boolean;
   soal: ISoal[];
   sesi: ISesi[];
@@ -100,6 +101,7 @@ const KuisSchema = new Schema<IKuis>(
     kelas: { type: String, required: true },
     guru: { type: Schema.Types.ObjectId, ref: "User", required: true },
     durasiMenit: { type: Number, default: 30 },
+    deadline: { type: Date, default: null },
     acak: { type: Boolean, default: false },
     soal: { type: [SoalSchema], required: true },
     sesi: { type: [SesiSchema], default: [] },

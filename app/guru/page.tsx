@@ -352,7 +352,7 @@ export default function GuruDashboard() {
 
   // ===================== KUIS MANUAL =====================
   const [showKuisForm, setShowKuisForm] = useState(false);
-  const [kuisForm, setKuisForm] = useState({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30, acak: false });
+  const [kuisForm, setKuisForm] = useState({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false });
   const [soalForm, setSoalForm] = useState([{ pertanyaan: "", pilihan: ["", "", "", ""], jawabanBenar: 0, poinBenar: 1, poinSalah: 0 }]);
   const [savingKuis, setSavingKuis] = useState(false);
   const [pesanKuis, setPesanKuis] = useState("");
@@ -394,11 +394,17 @@ export default function GuruDashboard() {
     const r = await fetch("/api/kuis", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...kuisForm, durasiMenit: Number(kuisForm.durasiMenit) || 30, guru: user._id, soal: soalForm }),
+      body: JSON.stringify({
+        ...kuisForm,
+        durasiMenit: Number(kuisForm.durasiMenit) || 30,
+        deadline: kuisForm.deadline ? new Date(kuisForm.deadline).toISOString() : null,
+        guru: user._id,
+        soal: soalForm,
+      }),
     }).then((x) => x.json());
     setSavingKuis(false);
     if (r.success) {
-      setKuisForm({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30, acak: false });
+      setKuisForm({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false });
       setSoalForm([{ pertanyaan: "", pilihan: ["", "", "", ""], jawabanBenar: 0, poinBenar: 1, poinSalah: 0 }]);
       setShowKuisForm(false);
       setPesanKuis("");
@@ -417,7 +423,7 @@ export default function GuruDashboard() {
 
   // ===================== KUIS IMPORT DARI FILE =====================
   const [showImportForm, setShowImportForm] = useState(false);
-  const [importForm, setImportForm] = useState({ judul: "", mataPelajaran: "", kelas: "", durasiMenit: 30, acak: false });
+  const [importForm, setImportForm] = useState({ judul: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false });
   const [importFile, setImportFile] = useState<File | null>(null);
   const [readingFile, setReadingFile] = useState(false);
   const [savingImport, setSavingImport] = useState(false);
@@ -500,6 +506,7 @@ export default function GuruDashboard() {
           mataPelajaran: importForm.mataPelajaran,
           kelas: importForm.kelas,
           durasiMenit: Number(importForm.durasiMenit) || 30,
+          deadline: importForm.deadline ? new Date(importForm.deadline).toISOString() : null,
           acak: !!importForm.acak,
           guru: user._id,
           soal: previewData.soal,
@@ -509,7 +516,7 @@ export default function GuruDashboard() {
       setSavingImport(false);
       if (r.success) {
         setShowImportForm(false);
-        setImportForm({ judul: "", mataPelajaran: "", kelas: "", durasiMenit: 30, acak: false });
+        setImportForm({ judul: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false });
         setImportFile(null);
         setPreviewData(null);
         setPesanImport("");
@@ -1901,6 +1908,14 @@ export default function GuruDashboard() {
                           className={inputCls}
                         />
                       </Field>
+                      <Field label="Batas Waktu / Deadline (opsional)">
+                        <input
+                          type="datetime-local"
+                          value={importForm.deadline}
+                          onChange={(e) => setImportForm({ ...importForm, deadline: e.target.value })}
+                          className={inputCls}
+                        />
+                      </Field>
                     </div>
                     <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#59234F] cursor-pointer select-none">
                       <input
@@ -2083,6 +2098,14 @@ export default function GuruDashboard() {
                           className={inputCls}
                         />
                       </Field>
+                      <Field label="Batas Waktu / Deadline (opsional)">
+                        <input
+                          type="datetime-local"
+                          value={kuisForm.deadline}
+                          onChange={(e) => setKuisForm({ ...kuisForm, deadline: e.target.value })}
+                          className={inputCls}
+                        />
+                      </Field>
                     </div>
                     <Field label="Petunjuk Kuis (opsional)">
                       <textarea
@@ -2174,6 +2197,7 @@ export default function GuruDashboard() {
                         <p className="text-xs text-[#81506F] mt-0.5">
                           {k.kelas} &middot; {k.jumlahSoal} soal &middot; {k.jumlahMengerjakan || 0} siswa mengerjakan
                           {k.rataRata != null && ` · Rata-rata: ${k.rataRata}`}
+                          {k.deadline && ` · Deadline: ${fmtJam(k.deadline)}`}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
