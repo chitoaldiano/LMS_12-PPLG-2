@@ -18,31 +18,31 @@ const LOGIN_INFO_LIST: RoleLoginInfo[] = [
     role: "siswa",
     label: "Siswa",
     credentialName: "NISN",
-    description: "10 digit Nomor Induk Siswa Nasional",
+    description: "10 digit nomor induk",
   },
   {
     role: "guru",
     label: "Guru",
     credentialName: "Email Guru",
-    description: "Alamat email resmi sekolah",
+    description: "email resmi sekolah",
   },
   {
     role: "kurikulum",
     label: "Kurikulum",
     credentialName: "Email Kurikulum",
-    description: "Alamat email staf kurikulum",
+    description: "email staf kurikulum",
   },
   {
     role: "kepsek",
     label: "Kepsek",
     credentialName: "NIP",
-    description: "Nomor Induk Pegawai resmi",
+    description: "nomor induk pegawai",
   },
   {
     role: "admin",
     label: "Admin",
     credentialName: "Username",
-    description: "Username administrator terdaftar",
+    description: "akun administrator",
   },
 ];
 
@@ -255,28 +255,44 @@ export default function LoginPage() {
               </div>
 
               {/* Informasi Identitas Login Per Peran */}
-              <div className="mb-6 rounded-2xl border border-[#EDE3E9] bg-[#FAF7F9] p-3.5">
-                <div className="mb-2.5 flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#8E7E8B]">
-                    Informasi Login
-                  </span>
-                  <span className="rounded-md bg-[#FCEEF3] px-2 py-0.5 text-[10px] font-bold text-[#BD4564]">
+              <div className="mb-6 rounded-2xl border border-[#EDE3E9] bg-[#FBF8FA] p-4 dark:bg-[#231421]">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <svg
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      className="h-3.5 w-3.5 text-[#BD4564]"
+                    >
+                      <circle cx="10" cy="10" r="8" />
+                      <path d="M10 9v4.5M10 6.5h.01" strokeLinecap="round" />
+                    </svg>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#8E7E8B]">
+                      Panduan Identitas Login
+                    </span>
+                  </div>
+                  <span className="rounded-full bg-[#FCEEF3] px-2.5 py-0.5 text-[10px] font-bold text-[#BD4564]">
                     Deteksi Otomatis
                   </span>
                 </div>
-                <div className="divide-y divide-[#EDE3E9] rounded-xl border border-[#EDE3E9] bg-white">
+
+                <div className="space-y-2 border-t border-[#EDE3E9] pt-3">
                   {LOGIN_INFO_LIST.map((item) => (
                     <div
                       key={item.role}
-                      className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
+                      className="grid grid-cols-[88px_1fr] items-baseline gap-2 text-xs sm:grid-cols-[96px_1fr]"
                     >
-                      <span className="font-bold text-[#42163B]">{item.label}</span>
-                      <div className="flex items-center gap-2 text-right">
-                        <span className="hidden text-[11px] text-[#685664] sm:inline">
-                          {item.description}
-                        </span>
-                        <span className="rounded-md bg-[#FCEEF3] px-2 py-0.5 text-[11px] font-bold text-[#BD4564]">
+                      <span className="flex items-center gap-2 font-semibold text-[#685664]">
+                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#D45D79]" />
+                        <span>{item.label}</span>
+                      </span>
+                      <div className="flex flex-wrap items-baseline gap-x-1.5 leading-snug">
+                        <span className="font-bold text-[#42163B]">
                           {item.credentialName}
+                        </span>
+                        <span className="text-[11px] text-[#8E7E8B]">
+                          ({item.description})
                         </span>
                       </div>
                     </div>
