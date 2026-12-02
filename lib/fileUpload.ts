@@ -3,6 +3,7 @@
 // serta membuka lampiran data URL di tab baru tanpa diblokir browser.
 
 export const MAX_PDF_BYTES = 3 * 1024 * 1024; // 3MB (~4MB base64 JSON, aman di batas 4.5MB Vercel)
+export const MAX_TUGAS_GURU_PDF_BYTES = 10 * 1024 * 1024; // 10MB maksimal lampiran tugas guru
 export const MAX_RAW_IMAGE_BYTES = 15 * 1024 * 1024; // 15MB sebelum kompresi di browser
 
 export function bacaFileSebagaiDataUrl(file: File): Promise<string> {
@@ -20,13 +21,17 @@ export function bacaFileSebagaiDataUrl(file: File): Promise<string> {
   });
 }
 
-export async function bacaPdfKeDataUrl(file: File): Promise<string> {
+export async function bacaPdfKeDataUrl(
+  file: File,
+  maxBytes: number = MAX_PDF_BYTES
+): Promise<string> {
   const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
   if (!isPdf) {
     throw new Error("File harus berformat PDF");
   }
-  if (file.size > MAX_PDF_BYTES) {
-    throw new Error("Ukuran PDF maksimal 3MB agar bisa diunggah dengan lancar");
+  if (file.size > maxBytes) {
+    const maxMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
+    throw new Error(`Ukuran PDF maksimal ${maxMb}MB agar bisa diunggah dengan lancar`);
   }
   return bacaFileSebagaiDataUrl(file);
 }

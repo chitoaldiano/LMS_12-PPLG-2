@@ -4,7 +4,11 @@ import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import ThemeToggle from "@/components/ThemeToggle";
 import { unduhFileDariApi } from "@/lib/downloadFile";
-import { bacaPdfKeDataUrl, bukaLampiranDataUrl } from "@/lib/fileUpload";
+import {
+  MAX_TUGAS_GURU_PDF_BYTES,
+  bacaPdfKeDataUrl,
+  bukaLampiranDataUrl,
+} from "@/lib/fileUpload";
 import type {
   UserItem,
   MateriItem,
@@ -304,9 +308,10 @@ export default function GuruDashboard() {
 
   async function pilihFileTugas(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     try {
-      const dataUrl = await bacaPdfKeDataUrl(file);
+      const dataUrl = await bacaPdfKeDataUrl(file, MAX_TUGAS_GURU_PDF_BYTES);
       setTugasForm((f) => ({ ...f, fileUrl: dataUrl, namaFile: file.name }));
       setPesanTugas("");
     } catch (err: unknown) {
@@ -1682,7 +1687,7 @@ export default function GuruDashboard() {
                         className={inputCls}
                       />
                     </Field>
-                    <Field label="Upload File PDF Tugas (opsional, maks 3MB)">
+                    <Field label="Upload File PDF Tugas (opsional, maksimal 10MB)">
                       <div className="flex items-center gap-2 flex-wrap">
                         <label className="flex-1 min-w-[220px] flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-dashed border-[#D9A9C4] bg-white text-sm text-[#81506F] cursor-pointer hover:border-[#A53D78] hover:bg-[#FFF7FB] transition">
                           <span className="font-semibold text-[#59234F]">
