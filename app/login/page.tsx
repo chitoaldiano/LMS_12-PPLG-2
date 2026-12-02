@@ -6,75 +6,58 @@ import Link from "next/link";
 import Image from "next/image";
 import ThemeToggle from "@/components/ThemeToggle";
 
-interface RoleHint {
+interface RoleLoginInfo {
   role: string;
   label: string;
   credentialName: string;
   description: string;
-  placeholder: string;
-  badge: string;
 }
 
-const ROLE_HINTS: RoleHint[] = [
+const LOGIN_INFO_LIST: RoleLoginInfo[] = [
   {
     role: "siswa",
     label: "Siswa",
     credentialName: "NISN",
-    description: "Nomor Induk Siswa Nasional (10 digit)",
-    placeholder: "Masukkan 10 digit NISN",
-    badge: "NISN Siswa",
+    description: "10 digit Nomor Induk Siswa Nasional",
   },
   {
     role: "guru",
     label: "Guru",
     credentialName: "Email Guru",
     description: "Alamat email resmi sekolah",
-    placeholder: "nama.guru@sekolah.sch.id",
-    badge: "Email Resmi",
   },
   {
     role: "kurikulum",
     label: "Kurikulum",
     credentialName: "Email Kurikulum",
     description: "Alamat email staf kurikulum",
-    placeholder: "kurikulum@sekolah.sch.id",
-    badge: "Email Staf",
   },
   {
     role: "kepsek",
     label: "Kepsek",
     credentialName: "NIP",
     description: "Nomor Induk Pegawai resmi",
-    placeholder: "Masukkan NIP resmi",
-    badge: "NIP Pimpinan",
   },
   {
     role: "admin",
     label: "Admin",
     credentialName: "Username",
     description: "Username administrator terdaftar",
-    placeholder: "Masukkan username admin",
-    badge: "Username IT",
   },
 ];
 
 export default function LoginPage() {
   const router = useRouter();
 
-  const [selectedRoleHint, setSelectedRoleHint] = useState<string>("siswa");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
-  const [suggestedRole, setSuggestedRole] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-
-  const activeHint = ROLE_HINTS.find((r) => r.role === selectedRoleHint) || ROLE_HINTS[0];
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setErrorMsg("");
-    setSuggestedRole(null);
     setIsLoading(true);
 
     try {
@@ -84,7 +67,6 @@ export default function LoginPage() {
         body: JSON.stringify({
           identifier,
           password,
-          role: selectedRoleHint,
         }),
       });
 
@@ -92,15 +74,6 @@ export default function LoginPage() {
 
       if (!result.success) {
         setErrorMsg(result.message || "Identitas akun atau password tidak cocok.");
-        if (result.suggestedRole) {
-          setSuggestedRole(result.suggestedRole);
-        }
-        setIsLoading(false);
-        return;
-      }
-
-      if (result.data?.role && result.data.role !== selectedRoleHint) {
-        setErrorMsg(`Format peran tidak sesuai. Akun ini bukan akun ${activeHint.label}.`);
         setIsLoading(false);
         return;
       }
@@ -277,84 +250,57 @@ export default function LoginPage() {
                   Masuk ke Portal LMS
                 </h2>
                 <p className="mt-1 text-xs text-[#685664] sm:text-sm">
-                  Pilih peran Anda dan masukkan kredensial resmi sekolah yang terdaftar.
+                  Masukkan identitas akun dan password resmi sekolah yang terdaftar.
                 </p>
               </div>
 
-              {/* Role Filter Selector */}
-              <div className="mb-6 rounded-2xl border border-[#EDE3E9] bg-[#FAF7F9] p-3">
-                <div className="flex items-center justify-between mb-2">
+              {/* Informasi Identitas Login Per Peran */}
+              <div className="mb-6 rounded-2xl border border-[#EDE3E9] bg-[#FAF7F9] p-3.5">
+                <div className="mb-2.5 flex items-center justify-between">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-[#8E7E8B]">
-                    Format Peran
+                    Informasi Login
                   </span>
                   <span className="rounded-md bg-[#FCEEF3] px-2 py-0.5 text-[10px] font-bold text-[#BD4564]">
-                    {activeHint.badge}
+                    Deteksi Otomatis
                   </span>
                 </div>
-                <div className="grid grid-cols-5 gap-1">
-                  {ROLE_HINTS.map((r) => {
-                    const isSelected = selectedRoleHint === r.role;
-                    return (
-                      <button
-                        key={r.role}
-                        type="button"
-                        onClick={() => {
-                          setSelectedRoleHint(r.role);
-                          setErrorMsg("");
-                          setSuggestedRole(null);
-                        }}
-                        className={`rounded-lg py-2 text-xs font-bold transition-all duration-150 text-center ${
-                          isSelected
-                            ? "bg-[#501D45] text-white shadow-xs"
-                            : "bg-white text-[#685664] hover:bg-[#FCEEF3] hover:text-[#501D45]"
-                        }`}
-                      >
-                        {r.label}
-                      </button>
-                    );
-                  })}
+                <div className="divide-y divide-[#EDE3E9] rounded-xl border border-[#EDE3E9] bg-white">
+                  {LOGIN_INFO_LIST.map((item) => (
+                    <div
+                      key={item.role}
+                      className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
+                    >
+                      <span className="font-bold text-[#42163B]">{item.label}</span>
+                      <div className="flex items-center gap-2 text-right">
+                        <span className="hidden text-[11px] text-[#685664] sm:inline">
+                          {item.description}
+                        </span>
+                        <span className="rounded-md bg-[#FCEEF3] px-2 py-0.5 text-[11px] font-bold text-[#BD4564]">
+                          {item.credentialName}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-                <p className="mt-2.5 text-[11px] font-medium text-[#685664]">
-                  <strong className="text-[#42163B]">{activeHint.label}</strong> masuk dengan {activeHint.credentialName} ({activeHint.description}).
-                </p>
               </div>
 
               {/* Error Alert Box */}
               {errorMsg && (
                 <div
                   role="alert"
-                  className="mb-5 flex flex-col gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 shadow-xs dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200"
+                  className="mb-5 flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 shadow-xs dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200"
                 >
-                  <div className="flex items-start gap-3">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400"
-                    >
-                      <circle cx="12" cy="12" r="10" />
-                      <path d="M12 8v4M12 16h.01" />
-                    </svg>
-                    <span className="leading-relaxed font-medium">{errorMsg}</span>
-                  </div>
-                  {suggestedRole && (
-                    <div className="pl-7">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedRoleHint(suggestedRole);
-                          setErrorMsg("");
-                          setSuggestedRole(null);
-                        }}
-                        className="inline-flex items-center gap-1.5 font-bold text-[#501D45] dark:text-rose-300 hover:text-[#3B1333] dark:hover:text-rose-100 underline underline-offset-2 transition-colors cursor-pointer"
-                      >
-                        <span>
-                          Beralih ke format peran {ROLE_HINTS.find((r) => r.role === suggestedRole)?.label || suggestedRole} &rarr;
-                        </span>
-                      </button>
-                    </div>
-                  )}
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M12 8v4M12 16h.01" />
+                  </svg>
+                  <span className="leading-relaxed font-medium">{errorMsg}</span>
                 </div>
               )}
 
@@ -366,7 +312,7 @@ export default function LoginPage() {
                     htmlFor="identifier"
                     className="mb-1.5 block text-xs font-bold text-[#42163B] sm:text-sm"
                   >
-                    Identitas Akun ({activeHint.credentialName})
+                    Identitas Akun
                   </label>
                   <div className="relative">
                     <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#8E7E8B]">
@@ -389,7 +335,7 @@ export default function LoginPage() {
                       autoComplete="username"
                       value={identifier}
                       onChange={(e) => setIdentifier(e.target.value)}
-                      placeholder={activeHint.placeholder}
+                      placeholder="Masukkan NISN, Email, NIP, atau Username"
                       className="h-11 w-full rounded-xl border border-[#EDE3E9] bg-white pl-10 pr-4 text-xs text-[#1E161C] outline-none transition-all placeholder:text-[#AFA1AC] hover:border-[#D45D79]/50 focus:border-[#D45D79] focus:ring-4 focus:ring-[#D45D79]/15 sm:text-sm"
                     />
                   </div>
