@@ -1,19 +1,28 @@
 // app/api/kuis/[id]/route.ts
 // GET    /api/kuis/ID?siswa=ID -> info kuis & validasi akses siswa untuk layar petunjuk ujian
+// GET    /api/kuis/ID?mode=edit -> detail lengkap kuis (hanya guru pemilik / admin) untuk keperluan edit
 // RAHASIA: Jawaban benar, skor, poin, dan pembahasan tidak pernah dibocorkan ke browser siswa.
+// PUT    /api/kuis/ID -> edit kuis / toggle status aktif-nonaktif
 // DELETE /api/kuis/ID -> hapus kuis
 import mongoose from "mongoose";
 import connectDB from "@/lib/mongodb";
 import Kuis from "@/models/Kuis";
 import User from "@/models/User";
+import { requireSession } from "@/lib/auth";
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(request: Request, { params }: Params) {
+  const auth = await requireSession();
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const { id } = await params;
-    const siswa = new URL(request.url).searchParams.get("siswa");
+    const sp = new URL(request.url).searchParams;
+    const siswaParam = sp.get("siswa");
+    const mode = sp.get("mode");
+    const siswa = auth.session.role === "siswa" ? auth.session.userId : siswaParam;
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return Response.json({ success: false, message: "Kuis tidak ditemukan" }, { status: 404 });
@@ -22,6 +31,17 @@ export async function GET(request: Request, { params }: Params) {
     const kuis: any = await Kuis.findById(id).populate("guru", "nama").lean();
     if (!kuis) {
       return Response.json({ success: false, message: "Kuis tidak ditemukan" }, { status: 404 });
+    }
+
+    if (mode === "edit") {
+      if (auth.session.role !== "guru" && auth.session.role !== "admin") {
+        return Response.json({ success: false, message: "Akses ditolak" }, { status: 403 });
+      }
+      const pemilikId = String(kuis.guru?._id || kuis.guru);
+      if (auth.session.role === "guru" && pemilikId !== auth.session.userId) {
+        return Response.json({ success: false, message: "Akses ditolak" }, { status: 403 });
+      }
+      return Response.json({ success: true, data: kuis });
     }
 
     if (siswa) {
@@ -135,14 +155,75 @@ export async function GET(request: Request, { params }: Params) {
   }
 }
 
-export async function DELETE(request: Request, { params }: Params) {
+export async function PUT(request: Request, { params }: Params) {
+  const auth = await requireSession(["guru", "admin"]);
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const { id } = await params;
-    const dihapus = await Kuis.findByIdAndDelete(id);
-    if (!dihapus) {
+    if (!mongoose.Types.ObjectId.isValid(id)) {
       return Response.json({ success: false, message: "Kuis tidak ditemukan" }, { status: 404 });
     }
+
+    const kuis = await Kuis.findById(id);
+    if (!kuis) {
+      return Response.json({ success: false, message: "Kuis tidak ditemukan" }, { status: 404 });
+    }
+    if (auth.session.role === "guru" && String(kuis.guru) !== auth.session.userId) {
+      return Response.json({ success: false, message: "Akses ditolak" }, { status: 403 });
+    }
+
+    const body = await request.json();
+    const update: Record<string, unknown> = {};
+    if (typeof body?.judul === "string" && body.judul.trim()) update.judul = body.judul.trim();
+    if (typeof body?.deskripsi === "string") update.deskripsi = body.deskripsi;
+    if (typeof body?.mataPelajaran === "string" && body.mataPelajaran.trim()) {
+      update.mataPelajaran = body.mataPelajaran.trim();
+    }
+    if (typeof body?.kelas === "string" && body.kelas.trim()) update.kelas = body.kelas.trim();
+    if (body?.durasiMenit !== undefined) {
+      const durasi = Number(body.durasiMenit);
+      if (Number.isFinite(durasi) && durasi >= 1) update.durasiMenit = durasi;
+    }
+    if (body?.deadline !== undefined) {
+      if (!body.deadline) {
+        update.deadline = null;
+      } else {
+        const d = new Date(body.deadline);
+        if (Number.isNaN(d.getTime())) {
+          return Response.json({ success: false, message: "Format deadline tidak valid" }, { status: 400 });
+        }
+        update.deadline = d;
+      }
+    }
+    if (typeof body?.acak === "boolean") update.acak = body.acak;
+    if (body?.status === "aktif" || body?.status === "nonaktif") update.status = body.status;
+    if (Array.isArray(body?.soal) && body.soal.length > 0) update.soal = body.soal;
+
+    const updated = await Kuis.findByIdAndUpdate(id, { $set: update }, { new: true, runValidators: true });
+    return Response.json({ success: true, data: updated });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Gagal memperbarui kuis";
+    return Response.json({ success: false, message }, { status: 400 });
+  }
+}
+
+export async function DELETE(request: Request, { params }: Params) {
+  const auth = await requireSession(["guru", "admin"]);
+  if (!auth.ok) return auth.response;
+
+  try {
+    await connectDB();
+    const { id } = await params;
+    const kuis = await Kuis.findById(id);
+    if (!kuis) {
+      return Response.json({ success: false, message: "Kuis tidak ditemukan" }, { status: 404 });
+    }
+    if (auth.session.role === "guru" && String(kuis.guru) !== auth.session.userId) {
+      return Response.json({ success: false, message: "Akses ditolak" }, { status: 403 });
+    }
+    await Kuis.findByIdAndDelete(id);
     return Response.json({ success: true, message: "Kuis berhasil dihapus" });
   } catch (error: any) {
     return Response.json({ success: false, message: error.message }, { status: 500 });

@@ -4,10 +4,14 @@
 
 import { NextResponse } from "next/server";
 import { parseKuisFile } from "@/lib/importKuis";
+import { requireSession } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const auth = await requireSession(["guru", "admin"]);
+  if (!auth.ok) return auth.response;
+
   try {
     const formData = await request.formData();
     const file = formData.get("file") as File | null;

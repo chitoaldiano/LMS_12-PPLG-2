@@ -8,6 +8,7 @@
 import connectDB from "@/lib/mongodb";
 import User from "@/models/User";
 import bcrypt from "bcryptjs";
+import { setSessionCookie } from "@/lib/auth";
 
 const ROLE_LABELS: Record<string, string> = {
   admin: "Admin",
@@ -76,6 +77,9 @@ export async function POST(request: Request) {
         { status: 403 }
       );
     }
+
+    // Set cookie sesi HttpOnly yang ditandatangani server
+    await setSessionCookie(String(user._id), user.role);
 
     // Login berhasil - jangan kirim balik password
     const userTanpaPassword: any = user.toObject();

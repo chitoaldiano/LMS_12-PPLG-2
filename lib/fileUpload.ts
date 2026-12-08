@@ -21,6 +21,20 @@ export function bacaFileSebagaiDataUrl(file: File): Promise<string> {
   });
 }
 
+export async function unggahFileKeGridFS(file: File): Promise<string> {
+  const fd = new FormData();
+  fd.append("file", file);
+  const res = await fetch("/api/files", {
+    method: "POST",
+    body: fd,
+  });
+  const result = await res.json();
+  if (!res.ok || !result?.success || !result?.data?.url) {
+    throw new Error(result?.message || "Gagal mengunggah file ke server");
+  }
+  return result.data.url as string;
+}
+
 export async function bacaPdfKeDataUrl(
   file: File,
   maxBytes: number = MAX_PDF_BYTES
@@ -33,7 +47,11 @@ export async function bacaPdfKeDataUrl(
     const maxMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
     throw new Error(`Ukuran PDF maksimal ${maxMb}MB agar bisa diunggah dengan lancar`);
   }
-  return bacaFileSebagaiDataUrl(file);
+  try {
+    return await unggahFileKeGridFS(file);
+  } catch {
+    return bacaFileSebagaiDataUrl(file);
+  }
 }
 
 /**

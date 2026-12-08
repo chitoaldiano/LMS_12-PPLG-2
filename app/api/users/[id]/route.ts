@@ -5,13 +5,24 @@
 import connectDB from "@/lib/mongodb";
 import User from "@/models/User";
 import bcrypt from "bcryptjs";
+import { requireSession } from "@/lib/auth";
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function DELETE(request: Request, { params }: Params) {
+  const auth = await requireSession(["admin"]);
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const { id } = await params;
+
+    if (id === auth.session.userId) {
+      return Response.json(
+        { success: false, message: "Tidak dapat menghapus akun yang sedang login" },
+        { status: 400 }
+      );
+    }
 
     const dihapus = await User.findByIdAndDelete(id);
 
@@ -33,12 +44,32 @@ export async function DELETE(request: Request, { params }: Params) {
 }
 
 export async function PUT(request: Request, { params }: Params) {
+  const auth = await requireSession();
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const { id } = await params;
+    const isAdmin = auth.session.role === "admin";
+    const isSelf = auth.session.userId === id;
+
+    if (!isAdmin && !isSelf) {
+      return Response.json(
+        { success: false, message: "Akses ditolak: Anda tidak berhak mengubah data user ini" },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json();
 
-    const dataUpdate: any = { ...body };
+    // Non-admin hanya boleh mengubah profil pribadinya (noTelepon, alamat, foto)
+    const dataUpdate: any = isAdmin
+      ? { ...body }
+      : {
+          ...(body.noTelepon !== undefined ? { noTelepon: body.noTelepon } : {}),
+          ...(body.alamat !== undefined ? { alamat: body.alamat } : {}),
+          ...(body.foto !== undefined ? { foto: body.foto } : {}),
+        };
     const hapusField: any = {};
 
     // Kalau ada password baru dikirim, hash dulu. Kalau kosong, jangan diubah.

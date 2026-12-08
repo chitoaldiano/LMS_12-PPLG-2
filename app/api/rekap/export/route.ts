@@ -9,11 +9,15 @@ import {
 } from "@/lib/rekapNilai";
 import { generateRekapExcel } from "@/lib/exportExcel";
 import { generateRekapWord } from "@/lib/exportWord";
+import { requireSession } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
+  const auth = await requireSession(["admin", "guru", "kepsek", "kurikulum"]);
+  if (!auth.ok) return auth.response;
+
   try {
     const sp = new URL(request.url).searchParams;
     const format = (sp.get("format") || "").trim().toLowerCase();

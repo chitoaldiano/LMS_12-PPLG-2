@@ -4,10 +4,14 @@
 
 import connectDB from "@/lib/mongodb";
 import Kelas from "@/models/Kelas";
+import { requireSession } from "@/lib/auth";
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function DELETE(request: Request, { params }: Params) {
+  const auth = await requireSession(["admin", "kurikulum"]);
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const { id } = await params;
@@ -32,6 +36,9 @@ export async function DELETE(request: Request, { params }: Params) {
 }
 
 export async function PUT(request: Request, { params }: Params) {
+  const auth = await requireSession(["admin", "kurikulum"]);
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const { id } = await params;

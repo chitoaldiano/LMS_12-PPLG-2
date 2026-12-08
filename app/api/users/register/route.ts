@@ -12,6 +12,7 @@
 import connectDB from "@/lib/mongodb";
 import User from "@/models/User";
 import bcrypt from "bcryptjs";
+import { requireSession } from "@/lib/auth";
 
 const LABEL_LOGIN: Record<string, string> = {
   admin: "Username",
@@ -22,6 +23,9 @@ const LABEL_LOGIN: Record<string, string> = {
 };
 
 export async function POST(request: Request) {
+  const auth = await requireSession(["admin"]);
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
 

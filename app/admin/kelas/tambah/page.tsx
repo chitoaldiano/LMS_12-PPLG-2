@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import ThemeToggle from "@/components/ThemeToggle";
+import { verifyClientSession } from "@/lib/clientSession";
 
 type Guru = {
   _id: string;
@@ -37,6 +38,10 @@ export default function TambahKelasPage() {
   useEffect(() => {
     let aktif = true;
 
+    verifyClientSession("admin").then((u) => {
+      if (aktif && !u) router.replace("/login");
+    });
+
     async function ambilGuru() {
       try {
         const res = await fetch("/api/users?role=guru");
@@ -58,7 +63,7 @@ export default function TambahKelasPage() {
     return () => {
       aktif = false;
     };
-  }, []);
+  }, [router]);
 
   function ubahForm<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));

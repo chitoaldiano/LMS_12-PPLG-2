@@ -4,10 +4,14 @@
 
 import connectDB from "@/lib/mongodb";
 import MataPelajaran from "@/models/MataPelajaran";
+import { requireSession } from "@/lib/auth";
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function PUT(request: Request, { params }: Params) {
+  const auth = await requireSession(["admin", "kurikulum"]);
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const { id } = await params;
@@ -38,6 +42,9 @@ export async function PUT(request: Request, { params }: Params) {
 }
 
 export async function DELETE(request: Request, { params }: Params) {
+  const auth = await requireSession(["admin", "kurikulum"]);
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const { id } = await params;

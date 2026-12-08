@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import DashboardShell, { Box, Kosong, StatCard, ambilData } from "@/components/DashboardShell";
 import ProfilPanel from "@/components/ProfilPanel";
 import { RekapNilai, GuruPerKelas } from "@/components/Laporan";
+import MapelKelolaPanel from "@/components/MapelKelolaPanel";
 
 function Beranda({ user, setNav }: { user: any; setNav: (k: string) => void }) {
   const [kelas, setKelas] = useState<any[]>([]);
@@ -100,6 +101,7 @@ export default function KurikulumPage() {
       items={[
         ["beranda", "Beranda"],
         ["kelas", "Guru per Kelas"],
+        ["mapel", "Mata Pelajaran"],
         ["nilai", "Rekap Nilai"],
         ["profil", "Profil"],
       ]}
@@ -107,6 +109,7 @@ export default function KurikulumPage() {
         <>
           {nav === "beranda" && <Beranda user={user} setNav={setNav} />}
           {nav === "kelas" && <GuruPerKelas />}
+          {nav === "mapel" && <MapelKelolaPanel />}
           {nav === "nilai" && <RekapNilai bolehUnduh />}
           {nav === "profil" && (
             <ProfilPanel

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { verifyClientSession } from "@/lib/clientSession";
 import type { UserItem } from "@/types/lms";
 
 type Layar = "memuat" | "ditolak" | "petunjuk" | "ujian" | "selesai";
@@ -419,20 +420,14 @@ export default function HalamanUjianCBT() {
     let aktif = true;
 
     async function init() {
-      let parsedUser: UserItem | null = null;
-      try {
-        const raw = localStorage.getItem("lms_user");
-        if (raw) parsedUser = JSON.parse(raw);
-      } catch {
-        parsedUser = null;
-      }
+      const parsedUser = await verifyClientSession("siswa");
 
+      if (!aktif) return;
       if (!parsedUser || !parsedUser._id || parsedUser.role !== "siswa") {
         router.replace("/login");
         return;
       }
 
-      if (!aktif) return;
       setUser(parsedUser);
       userRef.current = parsedUser;
 

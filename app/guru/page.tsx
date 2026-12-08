@@ -3,6 +3,8 @@
 import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import ThemeToggle from "@/components/ThemeToggle";
+import { UbahPasswordForm } from "@/components/ProfilPanel";
+import { verifyClientSession, logoutClient } from "@/lib/clientSession";
 import { unduhFileDariApi } from "@/lib/downloadFile";
 import {
   MAX_TUGAS_GURU_PDF_BYTES,
@@ -188,6 +190,7 @@ export default function GuruDashboard() {
   }, []);
 
   useEffect(() => {
+    let active = true;
     const s = localStorage.getItem("lms_user");
     if (!s) {
       router.push("/login");
@@ -201,6 +204,17 @@ export default function GuruDashboard() {
     setUser(u);
     setProfilForm({ noTelepon: u.noTelepon || "", alamat: u.alamat || "", foto: u.foto || "" });
     muat(u);
+    verifyClientSession("guru").then((verified) => {
+      if (!active) return;
+      if (!verified) {
+        router.push("/login");
+      } else {
+        setUser(verified);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   async function muat(u: UserItem) {
@@ -226,8 +240,8 @@ export default function GuruDashboard() {
     setLoading(false);
   }
 
-  function logout() {
-    localStorage.removeItem("lms_user");
+  async function logout() {
+    await logoutClient();
     router.push("/login");
   }
 
@@ -236,6 +250,7 @@ export default function GuruDashboard() {
 
   // ===================== MATERI =====================
   const [showMateriForm, setShowMateriForm] = useState(false);
+  const [materiEditId, setMateriEditId] = useState<string | null>(null);
   const [materiForm, setMateriForm] = useState<{
     judul: string;
     mataPelajaran: string;
@@ -247,19 +262,31 @@ export default function GuruDashboard() {
   const [savingMateri, setSavingMateri] = useState(false);
   const [pesanMateri, setPesanMateri] = useState("");
 
-  function pilihFileMateri(e: ChangeEvent<HTMLInputElement>) {
+  function bukaEditMateri(m: MateriItem) {
+    setMateriEditId(m._id);
+    setMateriForm({
+      judul: m.judul || "",
+      mataPelajaran: m.mataPelajaran || "",
+      kelas: m.kelas || "",
+      tipe: m.tipe === "pdf" ? "pdf" : "link",
+      fileUrl: m.fileUrl || "",
+      namaFile: m.namaFile || "",
+    });
+    setPesanMateri("");
+    setShowMateriForm(true);
+  }
+
+  async function pilihFileMateri(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    if (file.type !== "application/pdf") return setPesanMateri("File harus berformat PDF");
-    if (file.size > 10 * 1024 * 1024) return setPesanMateri("Ukuran PDF maksimal 10MB");
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setMateriForm((f) => ({ ...f, fileUrl: reader.result as string, namaFile: file.name }));
-        setPesanMateri("");
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const fileUrl = await bacaPdfKeDataUrl(file, MAX_TUGAS_GURU_PDF_BYTES);
+      setMateriForm((f) => ({ ...f, fileUrl, namaFile: file.name }));
+      setPesanMateri("");
+    } catch (err: unknown) {
+      setPesanMateri(err instanceof Error ? err.message : "Gagal mengunggah file PDF");
+    }
   }
 
   async function simpanMateri() {
@@ -268,13 +295,15 @@ export default function GuruDashboard() {
       return setPesanMateri("Judul, mata pelajaran, kelas, dan file/link wajib diisi");
     }
     setSavingMateri(true);
-    const r = await fetch("/api/materi", {
-      method: "POST",
+    const isEdit = Boolean(materiEditId);
+    const r = await fetch(isEdit ? `/api/materi/${materiEditId}` : "/api/materi", {
+      method: isEdit ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...materiForm, guru: user._id }),
     }).then((x) => x.json());
     setSavingMateri(false);
     if (r.success) {
+      setMateriEditId(null);
       setMateriForm({ judul: "", mataPelajaran: "", kelas: "", tipe: "link", fileUrl: "", namaFile: "" });
       setShowMateriForm(false);
       setPesanMateri("");
@@ -293,6 +322,7 @@ export default function GuruDashboard() {
 
   // ===================== TUGAS =====================
   const [showTugasForm, setShowTugasForm] = useState(false);
+  const [tugasEditId, setTugasEditId] = useState<string | null>(null);
   const [tugasForm, setTugasForm] = useState({
     judul: "",
     deskripsi: "",
@@ -305,6 +335,29 @@ export default function GuruDashboard() {
   const [savingTugas, setSavingTugas] = useState(false);
   const [pesanTugas, setPesanTugas] = useState("");
   const [previewFotoTugas, setPreviewFotoTugas] = useState<{ url: string; nama: string } | null>(null);
+
+  function toDatetimeLocal(iso?: string | Date | null): string {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function bukaEditTugas(t: GuruTugasItem) {
+    setTugasEditId(t._id);
+    setTugasForm({
+      judul: t.judul || "",
+      deskripsi: t.deskripsi || "",
+      fileUrl: t.fileUrl || "",
+      namaFile: t.namaFile || "",
+      mataPelajaran: t.mataPelajaran || "",
+      kelas: t.kelas || "",
+      deadline: toDatetimeLocal(t.deadline),
+    });
+    setPesanTugas("");
+    setShowTugasForm(true);
+  }
 
   async function pilihFileTugas(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -328,8 +381,9 @@ export default function GuruDashboard() {
       return setPesanTugas("Isi deskripsi tugas atau unggah file PDF tugas");
     }
     setSavingTugas(true);
-    const r = await fetch("/api/tugas", {
-      method: "POST",
+    const isEdit = Boolean(tugasEditId);
+    const r = await fetch(isEdit ? `/api/tugas/${tugasEditId}` : "/api/tugas", {
+      method: isEdit ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...tugasForm,
@@ -341,6 +395,7 @@ export default function GuruDashboard() {
     }).then((x) => x.json());
     setSavingTugas(false);
     if (r.success) {
+      setTugasEditId(null);
       setTugasForm({
         judul: "",
         deskripsi: "",
@@ -367,6 +422,7 @@ export default function GuruDashboard() {
 
   const [detailTugas, setDetailTugas] = useState<TugasItem | null>(null);
   const [nilaiInput, setNilaiInput] = useState<Record<string, string | number>>({});
+  const [catatanInput, setCatatanInput] = useState<Record<string, string>>({});
   const [savingNilaiTugas, setSavingNilaiTugas] = useState("");
 
   async function lihatTugas(t: { _id: string }) {
@@ -374,11 +430,14 @@ export default function GuruDashboard() {
     if (r.success) {
       setDetailTugas(r.data);
       const awal: Record<string, string | number> = {};
+      const awalCatatan: Record<string, string> = {};
       (r.data.submissions || []).forEach((s: TugasSubmission) => {
         const sid = typeof s.siswa === "object" && s.siswa !== null ? s.siswa._id : String(s.siswa);
         awal[sid] = s.nilai ?? "";
+        awalCatatan[sid] = s.catatan || "";
       });
       setNilaiInput(awal);
+      setCatatanInput(awalCatatan);
     }
   }
 
@@ -388,7 +447,11 @@ export default function GuruDashboard() {
     const r = await fetch(`/api/tugas/${detailTugas._id}/nilai`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ siswaId, nilai: Number(nilaiInput[siswaId]) }),
+      body: JSON.stringify({
+        siswaId,
+        nilai: Number(nilaiInput[siswaId]),
+        catatan: catatanInput[siswaId] ?? "",
+      }),
     }).then((x) => x.json());
     setSavingNilaiTugas("");
     if (r.success) lihatTugas({ _id: detailTugas._id });
@@ -396,10 +459,57 @@ export default function GuruDashboard() {
 
   // ===================== KUIS MANUAL =====================
   const [showKuisForm, setShowKuisForm] = useState(false);
+  const [kuisEditId, setKuisEditId] = useState<string | null>(null);
   const [kuisForm, setKuisForm] = useState({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false });
   const [soalForm, setSoalForm] = useState([{ pertanyaan: "", pilihan: ["", "", "", ""], jawabanBenar: 0, poinBenar: 1, poinSalah: 0 }]);
   const [savingKuis, setSavingKuis] = useState(false);
   const [pesanKuis, setPesanKuis] = useState("");
+
+  async function bukaEditKuis(k: GuruKuisItem) {
+    setPesanKuis("");
+    try {
+      const res = await fetch(`/api/kuis/${k._id}?mode=edit`);
+      const r = await res.json();
+      if (!r.success || !r.data) return;
+      const d = r.data as KuisItem;
+      setKuisEditId(d._id);
+      setKuisForm({
+        judul: d.judul || "",
+        deskripsi: d.deskripsi || "",
+        mataPelajaran: d.mataPelajaran || "",
+        kelas: d.kelas || "",
+        durasiMenit: d.durasiMenit || 30,
+        deadline: toDatetimeLocal(d.deadline),
+        acak: Boolean(d.acak),
+      });
+      setSoalForm(
+        Array.isArray(d.soal) && d.soal.length > 0
+          ? d.soal.map((s) => ({
+              pertanyaan: s.pertanyaan || "",
+              pilihan: Array.isArray(s.pilihan) && s.pilihan.length >= 2 ? s.pilihan : ["", "", "", ""],
+              jawabanBenar: typeof s.jawabanBenar === "number" ? s.jawabanBenar : 0,
+              poinBenar: typeof s.poinBenar === "number" ? s.poinBenar : 1,
+              poinSalah: typeof s.poinSalah === "number" ? s.poinSalah : 0,
+            }))
+          : [{ pertanyaan: "", pilihan: ["", "", "", ""], jawabanBenar: 0, poinBenar: 1, poinSalah: 0 }]
+      );
+      setShowImportForm(false);
+      setShowKuisForm(true);
+    } catch {
+      // Abaikan
+    }
+  }
+
+  async function toggleStatusKuis(k: GuruKuisItem) {
+    if (!user) return;
+    const statusBaru = k.status === "nonaktif" ? "aktif" : "nonaktif";
+    const r = await fetch(`/api/kuis/${k._id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: statusBaru }),
+    }).then((x) => x.json());
+    if (r.success) muat(user);
+  }
 
   function tambahSoal() {
     setSoalForm([...soalForm, { pertanyaan: "", pilihan: ["", "", "", ""], jawabanBenar: 0, poinBenar: 1, poinSalah: 0 }]);
@@ -435,8 +545,9 @@ export default function GuruDashboard() {
     if (adaKosong) return setPesanKuis("Semua soal & pilihan jawaban wajib diisi");
 
     setSavingKuis(true);
-    const r = await fetch("/api/kuis", {
-      method: "POST",
+    const isEdit = Boolean(kuisEditId);
+    const r = await fetch(isEdit ? `/api/kuis/${kuisEditId}` : "/api/kuis", {
+      method: isEdit ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...kuisForm,
@@ -448,6 +559,7 @@ export default function GuruDashboard() {
     }).then((x) => x.json());
     setSavingKuis(false);
     if (r.success) {
+      setKuisEditId(null);
       setKuisForm({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false });
       setSoalForm([{ pertanyaan: "", pilihan: ["", "", "", ""], jawabanBenar: 0, poinBenar: 1, poinSalah: 0 }]);
       setShowKuisForm(false);
@@ -798,19 +910,44 @@ export default function GuruDashboard() {
       .catch(() => setDaftarSiswaKelas([]));
   }, [nilaiForm.kelas]);
 
+  const [nilaiEditId, setNilaiEditId] = useState<string | null>(null);
+
+  function bukaEditNilai(n: NilaiItem) {
+    const sid = typeof n.siswa === "object" && n.siswa !== null ? n.siswa._id : String(n.siswa);
+    setNilaiEditId(n._id);
+    setNilaiForm({
+      siswa: sid,
+      mataPelajaran: n.mataPelajaran,
+      kelas: n.kelas,
+      jenis: n.jenis,
+      nilai: String(n.nilai),
+    });
+    setPesanNilai("");
+    setShowNilaiForm(true);
+  }
+
+  async function hapusNilaiManual(id: string) {
+    if (!user) return;
+    if (!window.confirm("Yakin mau hapus nilai ini?")) return;
+    const r = await fetch(`/api/nilai/${id}`, { method: "DELETE" }).then((x) => x.json());
+    if (r.success) muat(user);
+  }
+
   async function simpanNilaiManual() {
     if (!user) return;
     if (!nilaiForm.siswa || !nilaiForm.mataPelajaran || !nilaiForm.kelas || nilaiForm.nilai === "") {
       return setPesanNilai("Siswa, mata pelajaran, kelas, dan nilai wajib diisi");
     }
     setSavingNilai(true);
-    const r = await fetch("/api/nilai", {
-      method: "POST",
+    const isEdit = Boolean(nilaiEditId);
+    const r = await fetch(isEdit ? `/api/nilai/${nilaiEditId}` : "/api/nilai", {
+      method: isEdit ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...nilaiForm, nilai: Number(nilaiForm.nilai), guru: user._id }),
     }).then((x) => x.json());
     setSavingNilai(false);
     if (r.success) {
+      setNilaiEditId(null);
       setNilaiForm({ siswa: "", mataPelajaran: "", kelas: "", jenis: "penilaian_manual", nilai: "" });
       setShowNilaiForm(false);
       setPesanNilai("");
@@ -1401,7 +1538,20 @@ export default function GuruDashboard() {
             <Box
               title="Materi Saya"
               action={
-                <button onClick={() => setShowMateriForm((v) => !v)} className={btnPrimary}>
+                <button
+                  onClick={() => {
+                    if (showMateriForm) {
+                      setShowMateriForm(false);
+                      setMateriEditId(null);
+                    } else {
+                      setMateriEditId(null);
+                      setMateriForm({ judul: "", mataPelajaran: "", kelas: "", tipe: "link", fileUrl: "", namaFile: "" });
+                      setPesanMateri("");
+                      setShowMateriForm(true);
+                    }
+                  }}
+                  className={btnPrimary}
+                >
                   {showMateriForm ? "Tutup Form" : "+ Tambah Materi"}
                 </button>
               }
@@ -1499,10 +1649,13 @@ export default function GuruDashboard() {
                         {m.mataPelajaran} &middot; {m.kelas} &middot; {m.tipe === "pdf" ? "PDF" : "Tautan"}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
                       <a href={m.fileUrl} target="_blank" rel="noreferrer" className={btnGhost}>
                         Buka
                       </a>
+                      <button onClick={() => bukaEditMateri(m)} className={btnGhost}>
+                        Edit
+                      </button>
                       <button onClick={() => hapusMateri(m._id)} className="px-3 py-1.5 rounded-xl text-red-600 text-xs font-semibold hover:bg-red-50 transition">
                         Hapus
                       </button>
@@ -1561,7 +1714,14 @@ export default function GuruDashboard() {
                             </button>
                           )}
                           <div className="min-w-0">
-                            <p className="font-bold text-[#59234F]">{namaSiswa}</p>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="font-bold text-[#59234F]">{namaSiswa}</p>
+                              {s.terlambat && (
+                                <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold">
+                                  Terlambat
+                                </span>
+                              )}
+                            </div>
                             <p className="text-xs text-[#81506F] mt-0.5 flex items-center gap-1.5 flex-wrap">
                               <span>
                                 {kelasSiswa ? `${kelasSiswa} · ` : ""}Dikumpulkan {fmtJam(s.waktuKumpul)}
@@ -1591,7 +1751,14 @@ export default function GuruDashboard() {
                             </p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                          <input
+                            type="text"
+                            placeholder="Catatan/feedback (opsional)"
+                            value={catatanInput[sid] ?? ""}
+                            onChange={(e) => setCatatanInput({ ...catatanInput, [sid]: e.target.value })}
+                            className="w-44 sm:w-56 px-3 py-1.5 rounded-xl border border-[#E8D5E1] text-xs text-[#59234F] focus:outline-none focus:ring-2 focus:ring-[#D94383]"
+                          />
                           <input
                             type="number"
                             min={0}
@@ -1642,7 +1809,28 @@ export default function GuruDashboard() {
               <Box
                 title="Tugas Saya"
                 action={
-                  <button onClick={() => setShowTugasForm((v) => !v)} className={btnPrimary}>
+                  <button
+                    onClick={() => {
+                      if (showTugasForm) {
+                        setShowTugasForm(false);
+                        setTugasEditId(null);
+                      } else {
+                        setTugasEditId(null);
+                        setTugasForm({
+                          judul: "",
+                          deskripsi: "",
+                          fileUrl: "",
+                          namaFile: "",
+                          mataPelajaran: "",
+                          kelas: "",
+                          deadline: "",
+                        });
+                        setPesanTugas("");
+                        setShowTugasForm(true);
+                      }
+                    }}
+                    className={btnPrimary}
+                  >
                     {showTugasForm ? "Tutup Form" : "+ Tambah Tugas"}
                   </button>
                 }
@@ -1728,7 +1916,7 @@ export default function GuruDashboard() {
                           {t.fileUrl && " · Ada Lampiran PDF"}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
                         {t.fileUrl && (
                           <button type="button" onClick={() => bukaLampiranDataUrl(t.fileUrl!)} className={btnGhost}>
                             Buka PDF
@@ -1736,6 +1924,9 @@ export default function GuruDashboard() {
                         )}
                         <button onClick={() => lihatTugas(t)} className={btnGhost}>
                           Lihat & Nilai
+                        </button>
+                        <button onClick={() => bukaEditTugas(t)} className={btnGhost}>
+                          Edit
                         </button>
                         <button onClick={() => hapusTugas(t._id)} className="px-3 py-1.5 rounded-xl text-red-600 text-xs font-semibold hover:bg-red-50 transition">
                           Hapus
@@ -1987,8 +2178,17 @@ export default function GuruDashboard() {
                     </button>
                     <button
                       onClick={() => {
-                        setShowKuisForm((v) => !v);
-                        setShowImportForm(false);
+                        if (showKuisForm) {
+                          setShowKuisForm(false);
+                          setKuisEditId(null);
+                        } else {
+                          setKuisEditId(null);
+                          setKuisForm({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false });
+                          setSoalForm([{ pertanyaan: "", pilihan: ["", "", "", ""], jawabanBenar: 0, poinBenar: 1, poinSalah: 0 }]);
+                          setPesanKuis("");
+                          setShowKuisForm(true);
+                          setShowImportForm(false);
+                        }
                       }}
                       className={btnPrimary}
                     >
@@ -2334,16 +2534,33 @@ export default function GuruDashboard() {
                   <Kosong text="Belum ada kuis yang kamu buat." />
                 ) : (
                   kuisList.map((k) => (
-                    <div key={k._id} className="px-6 py-4 border-b border-[#F9EAF2] last:border-0 flex items-center justify-between gap-4 hover:bg-[#FFF7FB] transition">
+                    <div key={k._id} className="px-6 py-4 border-b border-[#F9EAF2] last:border-0 flex items-center justify-between gap-4 flex-wrap hover:bg-[#FFF7FB] transition">
                       <div className="min-w-0">
-                        <p className="font-bold text-[#59234F]">{k.judul}</p>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="font-bold text-[#59234F]">{k.judul}</p>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              k.status === "nonaktif"
+                                ? "bg-gray-100 text-gray-600"
+                                : "bg-emerald-50 text-emerald-700"
+                            }`}
+                          >
+                            {k.status === "nonaktif" ? "Nonaktif" : "Aktif"}
+                          </span>
+                        </div>
                         <p className="text-xs text-[#81506F] mt-0.5">
                           {k.kelas} &middot; {k.jumlahSoal} soal &middot; {k.jumlahMengerjakan || 0} siswa mengerjakan
                           {k.rataRata != null && ` · Rata-rata: ${k.rataRata}`}
                           {k.deadline && ` · Deadline: ${fmtJam(k.deadline)}`}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                        <button onClick={() => toggleStatusKuis(k)} className={btnGhost}>
+                          {k.status === "nonaktif" ? "Aktifkan" : "Nonaktifkan"}
+                        </button>
+                        <button onClick={() => bukaEditKuis(k)} className={btnGhost}>
+                          Edit
+                        </button>
                         <button onClick={() => lihatHasilKuis(k)} className={btnGhost}>
                           Lihat Hasil
                         </button>
@@ -2363,7 +2580,20 @@ export default function GuruDashboard() {
               <Box
                 title="Nilai Manual"
                 action={
-                  <button onClick={() => setShowNilaiForm((v) => !v)} className={btnPrimary}>
+                  <button
+                    onClick={() => {
+                      if (showNilaiForm) {
+                        setShowNilaiForm(false);
+                        setNilaiEditId(null);
+                      } else {
+                        setNilaiEditId(null);
+                        setNilaiForm({ siswa: "", mataPelajaran: "", kelas: "", jenis: "penilaian_manual", nilai: "" });
+                        setPesanNilai("");
+                        setShowNilaiForm(true);
+                      }
+                    }}
+                    className={btnPrimary}
+                  >
                     {showNilaiForm ? "Tutup Form" : "+ Input Nilai"}
                   </button>
                 }
@@ -2433,7 +2663,15 @@ export default function GuruDashboard() {
                           <p className="font-bold text-[#59234F]">{namaSiswa}</p>
                           <p className="text-xs text-[#81506F]">{n.mataPelajaran} &middot; {n.kelas} &middot; {n.jenis}</p>
                         </div>
-                        <span className="font-extrabold text-xl text-[#59234F] shrink-0">{n.nilai}</span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-extrabold text-xl text-[#59234F] mr-2">{n.nilai}</span>
+                          <button onClick={() => bukaEditNilai(n)} className={btnGhost}>
+                            Edit
+                          </button>
+                          <button onClick={() => hapusNilaiManual(n._id)} className="px-3 py-1.5 rounded-xl text-red-600 text-xs font-semibold hover:bg-red-50 transition">
+                            Hapus
+                          </button>
+                        </div>
                       </div>
                     );
                   })
@@ -2689,6 +2927,8 @@ export default function GuruDashboard() {
                   </button>
                   {profilPesan && <p className="text-xs font-semibold text-[#81506F]">{profilPesan}</p>}
                 </div>
+
+                <UbahPasswordForm />
               </div>
             </Box>
           )}

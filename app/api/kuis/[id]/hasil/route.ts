@@ -4,21 +4,20 @@
 
 import connectDB from "@/lib/mongodb";
 import Kuis from "@/models/Kuis";
+import { requireSession } from "@/lib/auth";
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(request: Request, { params }: Params) {
+  const auth = await requireSession(["guru", "admin"]);
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const { id } = await params;
-    const guruId = new URL(request.url).searchParams.get("guru");
-
-    if (!guruId) {
-      return Response.json(
-        { success: false, message: "Parameter guru wajib disertakan untuk mengakses hasil kuis" },
-        { status: 400 }
-      );
-    }
+    const guruId = auth.session.role === "admin"
+      ? new URL(request.url).searchParams.get("guru") || auth.session.userId
+      : auth.session.userId;
 
     const kuis: any = await Kuis.findById(id)
       .populate("guru", "nama")
@@ -29,11 +28,8 @@ export async function GET(request: Request, { params }: Params) {
       return Response.json({ success: false, message: "Kuis tidak ditemukan" }, { status: 404 });
     }
 
-    // TODO: Ganti pemeriksaan id guru dari query parameter ini dengan verifikasi sesi / JWT di server-side
-    // setelah autentikasi terpusat diimplementasikan. Saat ini autentikasi masih mengandalkan client-side state
-    // sehingga parameter ini masih dapat dipalsukan bila pengguna mengetahui ID guru pemilik.
     const pemilikId = String(kuis.guru?._id || kuis.guru);
-    if (pemilikId !== guruId) {
+    if (auth.session.role !== "admin" && pemilikId !== guruId) {
       return Response.json(
         { success: false, message: "Akses ditolak: Anda bukan guru pemilik kuis ini." },
         { status: 403 }

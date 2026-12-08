@@ -3,10 +3,14 @@
 // Mengembalikan dataset JSON matriks rekap nilai untuk tampilan di dashboard (dengan aturan akses yang sama).
 
 import { buildRekapDataset, RekapAccessError, type RekapJenis } from "@/lib/rekapNilai";
+import { requireSession } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
+  const auth = await requireSession(["admin", "guru", "kepsek", "kurikulum"]);
+  if (!auth.ok) return auth.response;
+
   try {
     const sp = new URL(request.url).searchParams;
     const jenisRaw = (sp.get("jenis") || "rekap").trim().toLowerCase();

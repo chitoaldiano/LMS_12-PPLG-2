@@ -4,8 +4,12 @@
 
 import connectDB from "@/lib/mongodb";
 import Materi from "@/models/Materi";
+import { requireSession } from "@/lib/auth";
 
 export async function GET(request: Request) {
+  const auth = await requireSession();
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
 
@@ -32,9 +36,13 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireSession(["guru", "admin"]);
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const body = await request.json();
+    if (auth.session.role === "guru") body.guru = auth.session.userId;
     const materiBaru = await Materi.create(body);
     return Response.json(
       { success: true, data: materiBaru },

@@ -12,8 +12,12 @@ import Materi from "@/models/Materi";
 import Tugas from "@/models/Tugas";
 import Kuis from "@/models/Kuis";
 import Nilai from "@/models/Nilai";
+import { requireSession } from "@/lib/auth";
 
 export async function GET(request: Request) {
+  const auth = await requireSession(["admin", "kepsek", "kurikulum"]);
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const url = new URL(request.url);

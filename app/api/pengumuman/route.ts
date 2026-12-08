@@ -5,8 +5,12 @@
 
 import connectDB from "@/lib/mongodb";
 import Pengumuman from "@/models/Pengumuman";
+import { requireSession } from "@/lib/auth";
 
 export async function GET(request: Request) {
+  const auth = await requireSession();
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
 
@@ -36,6 +40,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireSession(["admin", "kepsek", "kurikulum"]);
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
 

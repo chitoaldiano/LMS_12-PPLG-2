@@ -7,18 +7,19 @@ import connectDB from "@/lib/mongodb";
 import Kuis, { type ISesi } from "@/models/Kuis";
 import User from "@/models/User";
 import { buildClientSoalAndState, createShuffleMapping } from "@/lib/ujianSession";
+import { requireSession } from "@/lib/auth";
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function POST(request: Request, { params }: Params) {
+  const auth = await requireSession(["siswa"]);
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const { id } = await params;
-    const body = await request.json().catch(() => ({}));
-    const siswaId = body?.siswaId;
+    const siswaId = auth.session.userId;
 
-    // TODO: Ganti pemeriksaan siswaId kiriman klien ini dengan verifikasi sesi / JWT di server-side
-    // setelah sistem autentikasi terpusat diimplementasikan.
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return Response.json({ success: false, message: "Kuis tidak ditemukan" }, { status: 404 });
     }

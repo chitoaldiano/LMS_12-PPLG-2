@@ -3,8 +3,12 @@
 // POST /api/kuis -> buat kuis baru (guru)
 import connectDB from "@/lib/mongodb";
 import Kuis from "@/models/Kuis";
+import { requireSession } from "@/lib/auth";
 
 export async function GET(request: Request) {
+  const auth = await requireSession();
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const sp = new URL(request.url).searchParams;
@@ -12,11 +16,10 @@ export async function GET(request: Request) {
     const siswa = sp.get("siswa");
     const guru = sp.get("guru");
 
-    // Jika guru ditentukan: kembalikan hanya kuis milik guru tersebut (Dashboard Guru)
-    if (guru) {
-      // TODO: Ganti pemeriksaan id guru dari query parameter ini dengan verifikasi sesi / JWT di server
-      // saat sistem autentikasi terpusat diimplementasikan. Saat ini masih mengandalkan ID kiriman client.
-      const filterGuru: any = { guru };
+    // Jika guru ditentukan dan pemanggil adalah guru/admin: kembalikan kuis milik guru tersebut
+    if (guru && (auth.session.role === "guru" || auth.session.role === "admin")) {
+      const guruId = auth.session.role === "guru" ? auth.session.userId : guru;
+      const filterGuru: any = { guru: guruId };
       if (kelas) filterGuru.kelas = kelas;
 
       const listGuru: any[] = await Kuis.find(filterGuru)
@@ -76,9 +79,13 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireSession(["guru", "admin"]);
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const body = await request.json();
+    if (auth.session.role === "guru") body.guru = auth.session.userId;
     if (body?.deadline) {
       const parsedDeadline = new Date(body.deadline);
       if (Number.isNaN(parsedDeadline.getTime())) {

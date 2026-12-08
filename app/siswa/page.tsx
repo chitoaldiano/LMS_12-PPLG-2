@@ -3,6 +3,8 @@
 import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import ThemeToggle from "@/components/ThemeToggle";
+import { UbahPasswordForm } from "@/components/ProfilPanel";
+import { verifyClientSession, logoutClient } from "@/lib/clientSession";
 import { bacaPdfKeDataUrl, bukaLampiranDataUrl, kompresGambarKeDataUrl } from "@/lib/fileUpload";
 import type {
   UserItem,
@@ -158,6 +160,7 @@ export default function SiswaDashboard() {
   }, []);
 
   useEffect(() => {
+    let active = true;
     const s = localStorage.getItem("lms_user");
     if (!s) {
       router.push("/login");
@@ -171,6 +174,17 @@ export default function SiswaDashboard() {
     setUser(u);
     setProfilForm({ noTelepon: u.noTelepon || "", alamat: u.alamat || "", foto: u.foto || "" });
     muat(u);
+    verifyClientSession("siswa").then((verified) => {
+      if (!active) return;
+      if (!verified) {
+        router.push("/login");
+      } else {
+        setUser(verified);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   async function muat(u: UserItem) {
@@ -263,8 +277,8 @@ export default function SiswaDashboard() {
     }
   }
 
-  function logout() {
-    localStorage.removeItem("lms_user");
+  async function logout() {
+    await logoutClient();
     router.push("/login");
   }
 
@@ -892,12 +906,26 @@ export default function SiswaDashboard() {
                     </div>
                   )}
                   {t.pengumpulan?.nilai != null && (
-                    <p className="text-sm text-[#59234F] mt-2">Nilai: <strong>{t.pengumpulan.nilai}</strong></p>
+                    <div className="mt-2 p-3 rounded-xl bg-[#FFF9FC] border border-[#F0DCE8]">
+                      <p className="text-sm text-[#59234F]">
+                        Nilai: <strong>{t.pengumpulan.nilai}</strong>
+                      </p>
+                      {t.pengumpulan.catatan && (
+                        <p className="text-xs text-[#8B6B82] mt-1">
+                          Catatan guru: <span className="font-medium text-[#59234F]">{t.pengumpulan.catatan}</span>
+                        </p>
+                      )}
+                    </div>
                   )}
 
                   {t.pengumpulan && (
                     <div className="text-xs text-[#8B6B82] mt-2 flex items-center gap-2 flex-wrap">
                       <span>Terkumpul:</span>
+                      {t.pengumpulan.terlambat && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[11px] font-semibold">
+                          Terlambat
+                        </span>
+                      )}
                       {t.pengumpulan.tipe === "foto" || t.pengumpulan.fileUrl?.startsWith("data:image/") ? (
                         <button
                           type="button"
@@ -1222,6 +1250,8 @@ export default function SiswaDashboard() {
                 </button>
                 {profilPesan && <p className="text-xs font-semibold text-[#8B6B82]">{profilPesan}</p>}
               </div>
+
+              <UbahPasswordForm />
             </div>
           </Box>
         )}

@@ -9,7 +9,9 @@ export interface ITugasSubmission {
   namaFile?: string | null;
   tipe: "link" | "pdf" | "foto";
   waktuKumpul: Date;
+  terlambat?: boolean;
   nilai?: number | null;
+  catatan?: string | null;
 }
 
 export interface ITugas extends Document {
@@ -66,7 +68,9 @@ const TugasSchema = new Schema<ITugas>(
         namaFile: { type: String, default: null }, // nama file asli kalau upload PDF
         tipe: { type: String, enum: ["link", "pdf", "foto"], default: "link" },
         waktuKumpul: { type: Date, default: Date.now },
+        terlambat: { type: Boolean, default: false },
         nilai: { type: Number, default: null },
+        catatan: { type: String, default: null },
       },
     ],
   },

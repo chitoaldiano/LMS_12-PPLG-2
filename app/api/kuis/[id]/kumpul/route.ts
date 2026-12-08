@@ -7,19 +7,23 @@ import mongoose from "mongoose";
 import connectDB from "@/lib/mongodb";
 import Kuis, { type ISesi } from "@/models/Kuis";
 import { mapDisplayToOriginalJawaban, normalizeOriginalJawaban } from "@/lib/ujianSession";
+import { requireSession } from "@/lib/auth";
 
 type Params = { params: Promise<{ id: string }> };
 
 const GRACE_PERIOD_MS = 60 * 1000;
 
 export async function POST(request: Request, { params }: Params) {
+  const auth = await requireSession(["siswa"]);
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const { id } = await params;
     const body = await request.json().catch(() => ({}));
-    const { siswaId, jawaban, pelanggaran } = body || {};
+    const { jawaban, pelanggaran } = body || {};
+    const siswaId = auth.session.userId;
 
-    // TODO: Ganti pemeriksaan siswaId kiriman klien ini dengan verifikasi sesi / JWT di server-side.
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return Response.json({ success: false, message: "Kuis tidak ditemukan" }, { status: 404 });
     }

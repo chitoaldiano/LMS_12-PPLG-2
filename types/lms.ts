@@ -94,7 +94,9 @@ export interface TugasSubmission {
   namaFile?: string | null;
   tipe: "link" | "pdf" | "foto";
   waktuKumpul: string | Date;
+  terlambat?: boolean;
   nilai?: number | null;
+  catatan?: string | null;
 }
 
 export interface TugasItem {

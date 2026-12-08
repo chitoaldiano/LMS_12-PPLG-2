@@ -4,10 +4,14 @@
 
 import connectDB from "@/lib/mongodb";
 import MataPelajaran from "@/models/MataPelajaran";
+import { requireSession } from "@/lib/auth";
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export async function GET() {
+  const auth = await requireSession();
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const daftar = await MataPelajaran.find().sort({ nama: 1 });
@@ -19,6 +23,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireSession(["admin", "kurikulum"]);
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
     const body = await request.json();

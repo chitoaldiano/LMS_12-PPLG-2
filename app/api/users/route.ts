@@ -6,8 +6,12 @@
 
 import connectDB from "@/lib/mongodb";
 import User from "@/models/User";
+import { requireSession } from "@/lib/auth";
 
 export async function GET(request: Request) {
+  const auth = await requireSession(["admin", "guru", "kepsek", "kurikulum"]);
+  if (!auth.ok) return auth.response;
+
   try {
     await connectDB();
 

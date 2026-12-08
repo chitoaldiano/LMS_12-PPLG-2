@@ -7,6 +7,8 @@
 import { useEffect, useState, ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import ThemeToggle from "./ThemeToggle";
+import { verifyClientSession, logoutClient } from "@/lib/clientSession";
+import type { UserRole } from "@/types/lms";
 
 const PATHS: Record<string, string> = {
   beranda: "M3 9.5 12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1V9.5Z",
@@ -18,6 +20,7 @@ const PATHS: Record<string, string> = {
   guru: "M9 11a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4ZM3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M17 11a2.6 2.6 0 1 0 0-5.2M15 15c2.6.2 4.5 2 4.5 4.6",
   siswa: "M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM5 20c0-3.6 3-6 7-6s7 2.4 7 6",
   kelas: "M4 21V9l8-5 8 5v12M9 21v-6h6v6M4 11h16",
+  mapel: "M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z",
   profil: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 20c0-4 3.6-6 8-6s8 2 8 6",
   logout: "M9 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h4M16 17l5-5-5-5M21 12H9",
   laporan: "M7 3h8l4 4v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM9 12h6M9 16h6M9 8h3",
@@ -157,6 +160,7 @@ export default function DashboardShell({
   const [searchOpen, setSearchOpen] = useState(false);
 
   useEffect(() => {
+    let active = true;
     const s = localStorage.getItem("lms_user");
     if (!s) {
       router.push("/login");
@@ -168,10 +172,21 @@ export default function DashboardShell({
       return;
     }
     setUser(u);
+    verifyClientSession(role as UserRole).then((verified) => {
+      if (!active) return;
+      if (!verified) {
+        router.push("/login");
+      } else {
+        setUser(verified);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [router, role]);
 
-  function logout() {
-    localStorage.removeItem("lms_user");
+  async function logout() {
+    await logoutClient();
     router.push("/login");
   }
 

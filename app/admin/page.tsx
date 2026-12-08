@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import ThemeToggle from "@/components/ThemeToggle";
 import MapelPilih from "@/components/MapelPilih";
+import ProfilPanel from "@/components/ProfilPanel";
+import ImportUsersModal from "@/components/ImportUsersModal";
+import { verifyClientSession, logoutClient } from "@/lib/clientSession";
 import { RekapNilai, GuruPerKelas } from "@/components/Laporan";
 import type {
   UserItem,
@@ -200,6 +203,7 @@ const NAV_ITEMS = [
   { key: "user", label: "User", icon: Icon.user },
   { key: "laporan", label: "Laporan", icon: Icon.laporan },
   { key: "peraturan", label: "Peraturan", icon: Icon.peraturan },
+  { key: "profil", label: "Profil", icon: Icon.user },
 ];
 
 export default function AdminDashboard() {
@@ -258,6 +262,7 @@ export default function AdminDashboard() {
   const [pengumumanList, setPengumumanList] = useState<PengumumanItem[]>([]);
   const [isLoadingPengumuman, setIsLoadingPengumuman] = useState(true);
   const [showFormPengumuman, setShowFormPengumuman] = useState(false);
+  const [pengumumanEditId, setPengumumanEditId] = useState<string | null>(null);
   const [formPengumuman, setFormPengumuman] = useState<FormPengumumanState>(FORM_PENGUMUMAN_KOSONG);
   const [formPengumumanError, setFormPengumumanError] = useState("");
   const [isSubmittingPengumuman, setIsSubmittingPengumuman] = useState(false);
@@ -277,6 +282,7 @@ export default function AdminDashboard() {
   const [showSemuaAktivitas, setShowSemuaAktivitas] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpenAdmin, setSearchOpenAdmin] = useState(false);
+  const [importRole, setImportRole] = useState<"siswa" | "guru" | null>(null);
 
   useEffect(() => {
     const handleHash = () => {
@@ -289,6 +295,7 @@ export default function AdminDashboard() {
       else if (hash === "user") setActiveNav("user");
       else if (hash === "laporan") setActiveNav("laporan");
       else if (hash === "peraturan") setActiveNav("peraturan");
+      else if (hash === "profil") setActiveNav("profil");
     };
     handleHash();
     window.addEventListener("hashchange", handleHash);
@@ -296,6 +303,7 @@ export default function AdminDashboard() {
   }, []);
 
   useEffect(() => {
+    let active = true;
     const stored = localStorage.getItem("lms_user");
     if (!stored) {
       router.push("/login");
@@ -311,6 +319,17 @@ export default function AdminDashboard() {
     muatUlangKelas();
     muatUlangPengumuman();
     muatUlangMapel();
+    verifyClientSession("admin").then((verified) => {
+      if (!active) return;
+      if (!verified) {
+        router.push("/login");
+      } else {
+        setCurrentUser(verified);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   function muatUlangUser() {
@@ -416,26 +435,40 @@ export default function AdminDashboard() {
       .catch(() => setIsLoadingPengumuman(false));
   }
 
+  function bukaEditPengumuman(p: PengumumanItem) {
+    setPengumumanEditId(p._id);
+    setFormPengumuman({
+      judul: p.judul,
+      isi: p.isi,
+      target: p.target,
+      prioritas: p.prioritas,
+    });
+    setFormPengumumanError("");
+    setShowFormPengumuman(true);
+  }
+
   async function handleTambahPengumuman(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setFormPengumumanError("");
     setIsSubmittingPengumuman(true);
 
     try {
-      const res = await fetch("/api/pengumuman", {
-        method: "POST",
+      const isEdit = Boolean(pengumumanEditId);
+      const res = await fetch(isEdit ? `/api/pengumuman/${pengumumanEditId}` : "/api/pengumuman", {
+        method: isEdit ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...formPengumuman, pembuat: currentUser?.nama || "Admin" }),
       });
       const result = await res.json();
 
       if (!result.success) {
-        setFormPengumumanError(result.message || "Gagal membuat pengumuman");
+        setFormPengumumanError(result.message || "Gagal menyimpan pengumuman");
         setIsSubmittingPengumuman(false);
         return;
       }
 
       setShowFormPengumuman(false);
+      setPengumumanEditId(null);
       setFormPengumuman(FORM_PENGUMUMAN_KOSONG);
       setIsSubmittingPengumuman(false);
       muatUlangPengumuman();
@@ -456,8 +489,8 @@ export default function AdminDashboard() {
     }
   }
 
-  function handleLogout() {
-    localStorage.removeItem("lms_user");
+  async function handleLogout() {
+    await logoutClient();
     router.push("/login");
   }
 
@@ -1409,7 +1442,20 @@ export default function AdminDashboard() {
 
         {/* ===== GURU ===== */}
         {activeNav === "guru" && (
-          <SectionCard title="Daftar Guru" tambahHref="/admin/guru/tambah" tambahLabel="+ Tambah Guru">
+          <SectionCard
+            title="Daftar Guru"
+            tambahHref="/admin/guru/tambah"
+            tambahLabel="+ Tambah Guru"
+            extraAction={
+              <button
+                type="button"
+                onClick={() => setImportRole("guru")}
+                className="px-3.5 py-2 rounded-lg border border-[#E8D5E1] text-[#5B1F4B] text-sm font-medium hover:bg-[#FFF0F6] transition"
+              >
+                Import CSV / Excel
+              </button>
+            }
+          >
             {isLoading ? (
               <SkeletonTable />
             ) : daftarGuruTampil.length === 0 ? (
@@ -1452,7 +1498,20 @@ export default function AdminDashboard() {
 
         {/* ===== SISWA ===== */}
         {activeNav === "siswa" && (
-          <SectionCard title="Daftar Siswa" tambahHref="/admin/siswa/tambah" tambahLabel="+ Tambah Siswa">
+          <SectionCard
+            title="Daftar Siswa"
+            tambahHref="/admin/siswa/tambah"
+            tambahLabel="+ Tambah Siswa"
+            extraAction={
+              <button
+                type="button"
+                onClick={() => setImportRole("siswa")}
+                className="px-3.5 py-2 rounded-lg border border-[#E8D5E1] text-[#5B1F4B] text-sm font-medium hover:bg-[#FFF0F6] transition"
+              >
+                Import CSV / Excel
+              </button>
+            }
+          >
             {isLoading ? (
               <SkeletonTable />
             ) : daftarSiswaTampil.length === 0 ? (
@@ -1553,6 +1612,7 @@ export default function AdminDashboard() {
               <h2 className="font-semibold text-[#5B1F4B]">Pengumuman</h2>
               <button
                 onClick={() => {
+                  setPengumumanEditId(null);
                   setFormPengumuman(FORM_PENGUMUMAN_KOSONG);
                   setFormPengumumanError("");
                   setShowFormPengumuman(true);
@@ -1587,12 +1647,20 @@ export default function AdminDashboard() {
                         <h3 className="font-semibold text-[#5B1F4B]">{p.judul}</h3>
                         <p className="text-sm text-[#8A7182] mt-1 whitespace-pre-line">{p.isi}</p>
                       </div>
-                      <button
-                        onClick={() => setPengumumanDihapus(p)}
-                        className="text-xs font-medium text-red-600 hover:text-red-700 shrink-0"
-                      >
-                        Hapus
-                      </button>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <button
+                          onClick={() => bukaEditPengumuman(p)}
+                          className="text-xs font-medium text-[#5B1F4B] hover:text-[#D95A91]"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => setPengumumanDihapus(p)}
+                          className="text-xs font-medium text-red-600 hover:text-red-700"
+                        >
+                          Hapus
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -1801,6 +1869,19 @@ export default function AdminDashboard() {
               </div>
             </div>
           </div>
+        )}
+
+        {/* ===== PROFIL ADMIN ===== */}
+        {activeNav === "profil" && currentUser && (
+          <ProfilPanel
+            user={currentUser}
+            onUpdate={setCurrentUser}
+            info={[
+              ["Nama", currentUser.nama],
+              ["Username (Login)", currentUser.username || "-"],
+              ["Role", "Administrator"],
+            ]}
+          />
         )}
         </div>
       </main>
@@ -2074,8 +2155,16 @@ export default function AdminDashboard() {
         <div className="fixed inset-0 bg-[#32112B]/45 flex items-center justify-center px-4 z-50">
           <div className="bg-white rounded-2xl w-full max-w-lg p-6">
             <div className="flex items-center justify-between mb-5">
-              <h3 className="font-semibold text-[#5B1F4B] text-lg">Buat Pengumuman</h3>
-              <button onClick={() => setShowFormPengumuman(false)} className="text-[#B99EAF] hover:text-[#8A7182] text-xl leading-none">
+              <h3 className="font-semibold text-[#5B1F4B] text-lg">
+                {pengumumanEditId ? "Edit Pengumuman" : "Buat Pengumuman"}
+              </h3>
+              <button
+                onClick={() => {
+                  setShowFormPengumuman(false);
+                  setPengumumanEditId(null);
+                }}
+                className="text-[#B99EAF] hover:text-[#8A7182] text-xl leading-none"
+              >
                 &times;
               </button>
             </div>
@@ -2138,7 +2227,11 @@ export default function AdminDashboard() {
                 disabled={isSubmittingPengumuman}
                 className="w-full py-2.5 rounded-lg bg-[#5B1F4B] text-white text-sm font-semibold hover:bg-[#D95A91] hover:text-[#5B1F4B] transition disabled:opacity-60"
               >
-                {isSubmittingPengumuman ? "Menyimpan..." : "Terbitkan Pengumuman"}
+                {isSubmittingPengumuman
+                  ? "Menyimpan..."
+                  : pengumumanEditId
+                  ? "Simpan Perubahan"
+                  : "Terbitkan Pengumuman"}
               </button>
             </form>
           </div>
@@ -2305,6 +2398,14 @@ export default function AdminDashboard() {
           </div>
         </div>
       )}
+      {/* Modal Import Massal Siswa / Guru */}
+      {importRole && (
+        <ImportUsersModal
+          role={importRole}
+          onClose={() => setImportRole(null)}
+          onSuccess={() => muatUlangUser()}
+        />
+      )}
     </div>
   );
 }
@@ -2313,20 +2414,25 @@ function SectionCard({
   title,
   tambahHref,
   tambahLabel,
+  extraAction,
   children,
 }: {
   title: string;
   tambahHref: string;
   tambahLabel: string;
+  extraAction?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className="bg-white rounded-2xl border border-[#F0DDE8] overflow-hidden shadow-[0_8px_30px_rgba(91,31,75,0.05)]">
       <div className="px-6 py-5 border-b border-[#F0DDE8] flex items-center justify-between flex-wrap gap-2">
         <h2 className="font-semibold text-[#5B1F4B]">{title}</h2>
-        <Link href={tambahHref} className="px-4 py-2 rounded-lg bg-[#5B1F4B] text-white text-sm font-medium hover:bg-[#D95A91] hover:text-[#5B1F4B] transition">
-          {tambahLabel}
-        </Link>
+        <div className="flex items-center gap-2 flex-wrap">
+          {extraAction}
+          <Link href={tambahHref} className="px-4 py-2 rounded-lg bg-[#5B1F4B] text-white text-sm font-medium hover:bg-[#D95A91] hover:text-[#5B1F4B] transition">
+            {tambahLabel}
+          </Link>
+        </div>
       </div>
       {children}
     </div>
