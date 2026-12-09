@@ -898,7 +898,7 @@ export default function Home() {
                   <div className="mt-8">
                     <Link
                       href="/login"
-                      className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-white text-xs font-bold text-[#3D1437] shadow-md transition-all hover:bg-[#FCEEF3]"
+                      className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-white text-xs font-bold text-[#3D1437] shadow-md transition-all hover:bg-[#FCEEF3] dark:border dark:border-white/20 dark:bg-[#2A1426] dark:text-[#F5EEF3] dark:hover:bg-[#381B30]"
                     >
                       <span>Masuk ke LMS Sekarang</span>
                       <ChevronRightIcon className="h-3.5 w-3.5" />
@@ -999,7 +999,7 @@ export default function Home() {
               <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
                 <Link
                   href="/login"
-                  className="group inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-white px-7 text-sm font-bold text-[#3D1437] shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#FCEEF3]"
+                  className="group inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-white px-7 text-sm font-bold text-[#3D1437] shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#FCEEF3] dark:border dark:border-white/20 dark:bg-[#2A1426] dark:text-[#F5EEF3] dark:hover:bg-[#381B30]"
                 >
                   <span>Masuk ke Portal LMS</span>
                   <ChevronRightIcon className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5" />

@@ -692,7 +692,7 @@ export default function HalamanUjianCBT() {
               {infoKuis.deadline && (
                 <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 flex items-center justify-between gap-3 flex-wrap">
                   <span className="text-xs font-semibold text-amber-900">Batas Waktu Pengumpulan (Deadline)</span>
-                  <span className="text-xs sm:text-sm font-bold text-amber-950">{fmtDeadline(infoKuis.deadline)}</span>
+                  <span className="text-xs sm:text-sm font-bold text-amber-950 dark:text-amber-100">{fmtDeadline(infoKuis.deadline)}</span>
                 </div>
               )}
 
@@ -856,7 +856,7 @@ export default function HalamanUjianCBT() {
             <span>Belum dijawab</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="w-5 h-5 rounded-md bg-white border-2 border-[#D6C3CF] ring-2 ring-[#D94383] shrink-0" />
+            <span className="w-5 h-5 rounded-md bg-white border-2 border-[#D6C3CF] dark:border-[#4A2D44] ring-2 ring-[#D94383] shrink-0" />
             <span>Sedang dibuka</span>
           </div>
         </div>
