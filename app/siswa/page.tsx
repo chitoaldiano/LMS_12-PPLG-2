@@ -10,7 +10,9 @@ import type {
   UserItem,
   MateriItem,
   TugasItem,
-  NilaiItem,
+  NilaiSiswaItem,
+  RingkasanMapelSiswa,
+  RingkasanNilaiSiswa,
   PengumumanItem,
   KuisItem,
   GuruPopulated,
@@ -102,7 +104,20 @@ export default function SiswaDashboard() {
   const [loading, setLoading] = useState(true);
   const [materi, setMateri] = useState<MateriItem[]>([]);
   const [tugas, setTugas] = useState<TugasItem[]>([]);
-  const [nilai, setNilai] = useState<NilaiItem[]>([]);
+  const [nilaiItems, setNilaiItems] = useState<NilaiSiswaItem[]>([]);
+  const [ringkasanNilai, setRingkasanNilai] = useState<RingkasanNilaiSiswa>({
+    totalItem: 0,
+    rataRata: null,
+    tertinggi: null,
+    terendah: null,
+    tuntas: 0,
+    remed: 0,
+  });
+  const [ringkasanMapel, setRingkasanMapel] = useState<RingkasanMapelSiswa[]>([]);
+  const [filterMapelNilai, setFilterMapelNilai] = useState("");
+  const [filterJenisNilai, setFilterJenisNilai] = useState("");
+  const [cariNilai, setCariNilai] = useState("");
+  const [hanyaRemedNilai, setHanyaRemedNilai] = useState(false);
   const [pengumuman, setPengumuman] = useState<PengumumanItem[]>([]);
   const [links, setLinks] = useState<Record<string, string>>({});
   const [pesan, setPesan] = useState<Record<string, string>>({});
@@ -198,18 +213,41 @@ export default function SiswaDashboard() {
         return [];
       }
     };
+    const fetchNilaiSaya = async () => {
+      try {
+        const res = await fetch("/api/nilai/saya");
+        const r = await res.json();
+        if (r.success && r.data) {
+          return {
+            items: Array.isArray(r.data.items) ? (r.data.items as NilaiSiswaItem[]) : [],
+            ringkasan: r.data.ringkasan as RingkasanNilaiSiswa,
+            ringkasanMapel: Array.isArray(r.data.ringkasanMapel)
+              ? (r.data.ringkasanMapel as RingkasanMapelSiswa[])
+              : [],
+          };
+        }
+      } catch {
+        // Abaikan
+      }
+      return {
+        items: [],
+        ringkasan: { totalItem: 0, rataRata: null, tertinggi: null, terendah: null, tuntas: 0, remed: 0 },
+        ringkasanMapel: [],
+      };
+    };
     const k = encodeURIComponent(u.kelas || "");
-    const [m, t, n, p, q] = await Promise.all([
+    const [m, t, nSaya, p, q] = await Promise.all([
       j<MateriItem>(`/api/materi?kelas=${k}`),
       j<TugasItem>(`/api/tugas?kelas=${k}&siswa=${u._id}`),
-      j<NilaiItem>(`/api/nilai?siswa=${u._id}`),
+      fetchNilaiSaya(),
       j<PengumumanItem>("/api/pengumuman?target=siswa"),
       j<KuisItem>(`/api/kuis?kelas=${k}&siswa=${u._id}`),
     ]);
     setMateri(m);
     setTugas(t);
-    // Kerahasiaan Nilai: Tab Nilai dan Beranda siswa tidak memuat nilai kuis
-    setNilai(n.filter((item) => item.jenis !== "kuis"));
+    setNilaiItems(nSaya.items);
+    setRingkasanNilai(nSaya.ringkasan);
+    setRingkasanMapel(nSaya.ringkasanMapel);
     setPengumuman(p);
     setKuisList(q);
     setLoading(false);
@@ -338,7 +376,25 @@ export default function SiswaDashboard() {
 
   const belum = tugas.filter((t) => !t.pengumpulan).length;
   const kuisBelum = kuisList.filter((k) => !k.sudahDikerjakan).length;
-  const rata = nilai.length ? Math.round(nilai.reduce((a, n) => a + n.nilai, 0) / nilai.length) : "-";
+  const rata = ringkasanNilai.rataRata !== null ? ringkasanNilai.rataRata : "-";
+  const daftarMapelNilai = Array.from(new Set(nilaiItems.map((item) => item.mataPelajaran).filter(Boolean))).sort((a, b) =>
+    a.localeCompare(b, "id")
+  );
+  const nilaiTersaring = nilaiItems.filter((item) => {
+    if (filterMapelNilai && item.mataPelajaran !== filterMapelNilai) return false;
+    if (filterJenisNilai && item.jenis !== filterJenisNilai) return false;
+    if (hanyaRemedNilai && !item.isRemed) return false;
+    if (cariNilai.trim()) {
+      const q = cariNilai.toLowerCase().trim();
+      const cocok =
+        item.judul.toLowerCase().includes(q) ||
+        item.mataPelajaran.toLowerCase().includes(q) ||
+        item.guruNama.toLowerCase().includes(q) ||
+        item.jenisLabel.toLowerCase().includes(q);
+      if (!cocok) return false;
+    }
+    return true;
+  });
   const stats = [
     ["Materi", materi.length],
     ["Tugas belum dikumpulkan", belum],
@@ -1127,9 +1183,21 @@ export default function SiswaDashboard() {
                     </div>
                     <div className="flex items-center gap-3">
                       {k.sudahDikerjakan ? (
-                        <span className="px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 text-xs font-semibold">
-                          Sudah dikerjakan
-                        </span>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 text-xs font-semibold">
+                            Sudah dikerjakan
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFilterJenisNilai("kuis");
+                              setNav("nilai");
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-[#E8C9DA] text-[#59234F] text-xs font-semibold hover:bg-[#FFF7FB] transition cursor-pointer"
+                          >
+                            Lihat Nilai
+                          </button>
+                        </div>
                       ) : lewatDeadline ? (
                         <span className="px-3 py-1.5 rounded-full bg-red-50 text-red-600 text-xs font-semibold">
                           Lewat deadline
@@ -1152,30 +1220,247 @@ export default function SiswaDashboard() {
         )}
 
         {nav === "nilai" && (
-          <Box title="Nilai">
-            {loading ? <Kosong text="Memuat..." /> : nilai.length === 0 ? <Kosong text="Belum ada nilai." /> : (
-              <div className="w-full overflow-x-auto">
-                <table className="w-full text-sm min-w-[500px]">
-                  <thead>
-                    <tr className="text-left text-[#B596AA] border-b border-[#F0DCE8]">
-                      <th className="px-6 py-3 font-medium">Mata Pelajaran</th>
-                      <th className="px-6 py-3 font-medium">Jenis</th>
-                      <th className="px-6 py-3 font-medium">Nilai</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {nilai.map((n) => (
-                      <tr key={n._id} className="border-b border-[#F9EAF2] last:border-0">
-                        <td className="px-6 py-3.5 text-[#59234F] font-medium">{n.mataPelajaran}</td>
-                        <td className="px-6 py-3.5 text-[#8B6B82] capitalize">{n.jenis.replace("_", " ")}</td>
-                        <td className="px-6 py-3.5 font-semibold text-[#59234F]">{n.nilai}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+          <div className="space-y-5">
+            {!loading && nilaiItems.length > 0 && (
+              <>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="rounded-2xl border border-[#F0DCE8] bg-white p-4 shadow-sm">
+                    <p className="text-xs font-semibold text-[#8B6B82]">Rata-rata Keseluruhan</p>
+                    <p className="mt-1 text-2xl sm:text-3xl font-extrabold text-[#59234F]">
+                      {ringkasanNilai.rataRata ?? "-"}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[#B596AA]">
+                      Gabungan tugas, kuis/ujian &amp; penilaian manual
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-[#F0DCE8] bg-white p-4 shadow-sm">
+                    <p className="text-xs font-semibold text-[#8B6B82]">Total Nilai Tercatat</p>
+                    <p className="mt-1 text-2xl sm:text-3xl font-extrabold text-[#70295F]">
+                      {ringkasanNilai.totalItem}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[#B596AA]">
+                      Tertinggi: {ringkasanNilai.tertinggi ?? "-"} · Terendah: {ringkasanNilai.terendah ?? "-"}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-green-200 bg-green-50/60 p-4 shadow-sm">
+                    <p className="text-xs font-semibold text-green-800">Tuntas (&ge; KKM)</p>
+                    <p className="mt-1 text-2xl sm:text-3xl font-extrabold text-green-700">
+                      {ringkasanNilai.tuntas}
+                    </p>
+                    <p className="mt-1 text-[11px] text-green-700/80">Memenuhi standar KKM mapel</p>
+                  </div>
+                  <div className="rounded-2xl border border-red-200 bg-red-50/60 p-4 shadow-sm">
+                    <p className="text-xs font-semibold text-red-800">Perlu Perbaikan (&lt; KKM)</p>
+                    <p className="mt-1 text-2xl sm:text-3xl font-extrabold text-red-700">
+                      {ringkasanNilai.remed}
+                    </p>
+                    <p className="mt-1 text-[11px] text-red-700/80">Di bawah batas KKM mapel</p>
+                  </div>
+                </div>
+
+                {ringkasanMapel.length > 0 && (
+                  <Box title="Ringkasan per Mata Pelajaran">
+                    <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {ringkasanMapel.map((rm) => {
+                        const aktif = filterMapelNilai === rm.mataPelajaran;
+                        return (
+                          <button
+                            key={rm.mataPelajaran}
+                            type="button"
+                            onClick={() =>
+                              setFilterMapelNilai(aktif ? "" : rm.mataPelajaran)
+                            }
+                            className={`text-left rounded-xl border p-3.5 transition cursor-pointer ${
+                              aktif
+                                ? "border-[#70295F] bg-[#FCE4F0]/50 shadow-sm"
+                                : "border-[#F0DCE8] bg-[#FFF9FC] hover:bg-[#FFF0F6]"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="font-bold text-sm text-[#59234F]">{rm.mataPelajaran}</p>
+                              <span className="shrink-0 rounded-full bg-white border border-[#E8C9DA] px-2 py-0.5 text-[11px] font-semibold text-[#70295F]">
+                                KKM {rm.kkm}
+                              </span>
+                            </div>
+                            <div className="mt-2 flex items-baseline justify-between gap-2">
+                              <p className="text-xl font-extrabold text-[#59234F]">
+                                {rm.rataRata !== null ? rm.rataRata : "-"}
+                                <span className="ml-1 text-[11px] font-medium text-[#8B6B82]">rata-rata</span>
+                              </p>
+                              <p className="text-[11px] text-[#8B6B82]">
+                                {rm.jumlahNilai} nilai ·{" "}
+                                <span className="text-green-700 font-semibold">{rm.tuntas} tuntas</span>
+                                {rm.remed > 0 && (
+                                  <>
+                                    {" "}
+                                    · <span className="text-red-600 font-semibold">{rm.remed} remed</span>
+                                  </>
+                                )}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </Box>
+                )}
+              </>
             )}
-          </Box>
+
+            <Box title="Rincian Nilai (Tugas, Kuis &amp; Ujian)">
+              {!loading && nilaiItems.length > 0 && (
+                <div className="px-4 sm:px-6 py-4 border-b border-[#F0DCE8] bg-[#FFF9FC] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center">
+                  <input
+                    type="text"
+                    value={cariNilai}
+                    onChange={(e) => setCariNilai(e.target.value)}
+                    placeholder="Cari judul tugas, ujian, atau mapel..."
+                    className="w-full px-3 py-2 rounded-xl border border-[#E8C9DA] bg-white text-sm text-[#59234F] focus:outline-none focus:ring-2 focus:ring-[#D85A93]"
+                  />
+                  <select
+                    value={filterMapelNilai}
+                    onChange={(e) => setFilterMapelNilai(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E8C9DA] bg-white text-sm text-[#59234F] focus:outline-none focus:ring-2 focus:ring-[#D85A93]"
+                  >
+                    <option value="">Semua Mata Pelajaran</option>
+                    {daftarMapelNilai.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={filterJenisNilai}
+                    onChange={(e) => setFilterJenisNilai(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E8C9DA] bg-white text-sm text-[#59234F] focus:outline-none focus:ring-2 focus:ring-[#D85A93]"
+                  >
+                    <option value="">Semua Jenis Penilaian</option>
+                    <option value="tugas">Tugas</option>
+                    <option value="kuis">Kuis / Ujian CBT</option>
+                    <option value="ujian_online">Ujian Online</option>
+                    <option value="penilaian_manual">Penilaian Manual</option>
+                  </select>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#59234F] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={hanyaRemedNilai}
+                        onChange={(e) => setHanyaRemedNilai(e.target.checked)}
+                        className="h-4 w-4 rounded accent-[#D94383]"
+                      />
+                      Hanya di bawah KKM
+                    </label>
+                    {(filterMapelNilai || filterJenisNilai || cariNilai || hanyaRemedNilai) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFilterMapelNilai("");
+                          setFilterJenisNilai("");
+                          setCariNilai("");
+                          setHanyaRemedNilai(false);
+                        }}
+                        className="text-xs font-semibold text-[#D94383] hover:underline shrink-0 cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {loading ? (
+                <Kosong text="Memuat..." />
+              ) : nilaiItems.length === 0 ? (
+                <Kosong text="Belum ada nilai dari tugas, kuis/ujian, maupun penilaian manual." />
+              ) : nilaiTersaring.length === 0 ? (
+                <Kosong text="Tidak ada nilai yang sesuai dengan filter." />
+              ) : (
+                <div className="w-full overflow-x-auto">
+                  <table className="w-full text-sm min-w-[720px]">
+                    <thead>
+                      <tr className="text-left text-[#8B6B82] text-xs font-bold uppercase tracking-wider bg-[#FFF7FB] border-b border-[#F0DCE8]">
+                        <th className="px-5 py-3">Penilaian</th>
+                        <th className="px-4 py-3">Mata Pelajaran</th>
+                        <th className="px-4 py-3">Jenis</th>
+                        <th className="px-4 py-3">Tanggal</th>
+                        <th className="px-4 py-3 text-right">KKM</th>
+                        <th className="px-4 py-3 text-right">Nilai</th>
+                        <th className="px-5 py-3 text-center">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {nilaiTersaring.map((item) => {
+                        const badgeCls =
+                          item.jenis === "tugas"
+                            ? "bg-sky-50 text-sky-700 border-sky-200"
+                            : item.jenis === "kuis"
+                              ? "bg-purple-50 text-purple-700 border-purple-200"
+                              : item.jenis === "ujian_online"
+                                ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                : "bg-[#FCE4F0] text-[#70295F] border-[#F1CFE0]";
+                        return (
+                          <tr
+                            key={item.id}
+                            className={`border-b border-[#F9EAF2] last:border-0 transition ${
+                              item.isRemed ? "bg-red-50/40 hover:bg-red-50/70" : "hover:bg-[#FFF9FC]"
+                            }`}
+                          >
+                            <td className="px-5 py-3.5">
+                              <p className="font-semibold text-[#59234F]">{item.judul}</p>
+                              {item.catatan && (
+                                <p className="text-xs text-[#8B6B82] mt-0.5">
+                                  Catatan guru: <span className="font-medium text-[#59234F]">{item.catatan}</span>
+                                </p>
+                              )}
+                            </td>
+                            <td className="px-4 py-3.5">
+                              <p className="font-medium text-[#59234F]">{item.mataPelajaran}</p>
+                              <p className="text-xs text-[#B596AA]">{item.guruNama}</p>
+                            </td>
+                            <td className="px-4 py-3.5">
+                              <span className={`inline-block px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${badgeCls}`}>
+                                {item.jenisLabel}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3.5 text-xs text-[#8B6B82]">{fmt(item.tanggal)}</td>
+                            <td className="px-4 py-3.5 text-right text-xs font-semibold text-[#8B6B82]">
+                              {item.kkm}
+                            </td>
+                            <td
+                              className={`px-4 py-3.5 text-right text-base font-extrabold ${
+                                item.nilaiDisembunyikan
+                                  ? "text-xs font-semibold text-amber-700"
+                                  : item.isRemed
+                                    ? "text-red-600"
+                                    : "text-[#59234F]"
+                              }`}
+                            >
+                              {item.nilaiDisembunyikan ? "Menunggu guru" : item.nilai}
+                            </td>
+                            <td className="px-5 py-3.5 text-center">
+                              {item.nilaiDisembunyikan ? (
+                                <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-xs font-semibold">
+                                  Belum dirilis
+                                </span>
+                              ) : item.isRemed ? (
+                                <span className="inline-block px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200 text-xs font-bold">
+                                  Remed
+                                </span>
+                              ) : (
+                                <span className="inline-block px-2.5 py-0.5 rounded-full bg-green-50 text-green-700 border border-green-200 text-xs font-bold">
+                                  Tuntas
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Box>
+          </div>
         )}
 
         {nav === "pengumuman" && (

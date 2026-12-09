@@ -460,7 +460,7 @@ export default function GuruDashboard() {
   // ===================== KUIS MANUAL =====================
   const [showKuisForm, setShowKuisForm] = useState(false);
   const [kuisEditId, setKuisEditId] = useState<string | null>(null);
-  const [kuisForm, setKuisForm] = useState({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false });
+  const [kuisForm, setKuisForm] = useState({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false, tampilkanNilai: true });
   const [soalForm, setSoalForm] = useState([{ pertanyaan: "", pilihan: ["", "", "", ""], jawabanBenar: 0, poinBenar: 1, poinSalah: 0 }]);
   const [savingKuis, setSavingKuis] = useState(false);
   const [pesanKuis, setPesanKuis] = useState("");
@@ -481,6 +481,7 @@ export default function GuruDashboard() {
         durasiMenit: d.durasiMenit || 30,
         deadline: toDatetimeLocal(d.deadline),
         acak: Boolean(d.acak),
+        tampilkanNilai: d.tampilkanNilai !== false,
       });
       setSoalForm(
         Array.isArray(d.soal) && d.soal.length > 0
@@ -507,6 +508,17 @@ export default function GuruDashboard() {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: statusBaru }),
+    }).then((x) => x.json());
+    if (r.success) muat(user);
+  }
+
+  async function toggleTampilNilaiKuis(k: GuruKuisItem) {
+    if (!user) return;
+    const tampilBaru = k.tampilkanNilai === false;
+    const r = await fetch(`/api/kuis/${k._id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tampilkanNilai: tampilBaru }),
     }).then((x) => x.json());
     if (r.success) muat(user);
   }
@@ -560,7 +572,7 @@ export default function GuruDashboard() {
     setSavingKuis(false);
     if (r.success) {
       setKuisEditId(null);
-      setKuisForm({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false });
+      setKuisForm({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false, tampilkanNilai: true });
       setSoalForm([{ pertanyaan: "", pilihan: ["", "", "", ""], jawabanBenar: 0, poinBenar: 1, poinSalah: 0 }]);
       setShowKuisForm(false);
       setPesanKuis("");
@@ -579,7 +591,7 @@ export default function GuruDashboard() {
 
   // ===================== KUIS IMPORT DARI FILE =====================
   const [showImportForm, setShowImportForm] = useState(false);
-  const [importForm, setImportForm] = useState({ judul: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false });
+  const [importForm, setImportForm] = useState({ judul: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false, tampilkanNilai: true });
   const [importFile, setImportFile] = useState<File | null>(null);
   const [readingFile, setReadingFile] = useState(false);
   const [savingImport, setSavingImport] = useState(false);
@@ -664,6 +676,7 @@ export default function GuruDashboard() {
           durasiMenit: Number(importForm.durasiMenit) || 30,
           deadline: importForm.deadline ? new Date(importForm.deadline).toISOString() : null,
           acak: !!importForm.acak,
+          tampilkanNilai: !!importForm.tampilkanNilai,
           guru: user._id,
           soal: previewData.soal,
         }),
@@ -672,7 +685,7 @@ export default function GuruDashboard() {
       setSavingImport(false);
       if (r.success) {
         setShowImportForm(false);
-        setImportForm({ judul: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false });
+        setImportForm({ judul: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false, tampilkanNilai: true });
         setImportFile(null);
         setPreviewData(null);
         setPesanImport("");
@@ -2183,7 +2196,7 @@ export default function GuruDashboard() {
                           setKuisEditId(null);
                         } else {
                           setKuisEditId(null);
-                          setKuisForm({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false });
+                          setKuisForm({ judul: "", deskripsi: "", mataPelajaran: "", kelas: "", durasiMenit: 30, deadline: "", acak: false, tampilkanNilai: true });
                           setSoalForm([{ pertanyaan: "", pilihan: ["", "", "", ""], jawabanBenar: 0, poinBenar: 1, poinSalah: 0 }]);
                           setPesanKuis("");
                           setShowKuisForm(true);
@@ -2260,15 +2273,26 @@ export default function GuruDashboard() {
                         />
                       </Field>
                     </div>
-                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#59234F] cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={importForm.acak}
-                        onChange={(e) => setImportForm({ ...importForm, acak: e.target.checked })}
-                        className="h-4 w-4 rounded accent-[#70295F]"
-                      />
-                      Acak urutan soal &amp; pilihan jawaban per siswa
-                    </label>
+                    <div className="flex flex-wrap gap-4">
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#59234F] cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={importForm.acak}
+                          onChange={(e) => setImportForm({ ...importForm, acak: e.target.checked })}
+                          className="h-4 w-4 rounded accent-[#70295F]"
+                        />
+                        Acak urutan soal &amp; pilihan jawaban per siswa
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#59234F] cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={importForm.tampilkanNilai}
+                          onChange={(e) => setImportForm({ ...importForm, tampilkanNilai: e.target.checked })}
+                          className="h-4 w-4 rounded accent-[#70295F]"
+                        />
+                        Tampilkan nilai ke siswa
+                      </label>
+                    </div>
 
                     <Field label="Pilih File Kuis (.docx / .txt, maks 2MB)">
                       <div className="flex gap-2 items-center flex-wrap">
@@ -2459,15 +2483,26 @@ export default function GuruDashboard() {
                         className={inputCls}
                       />
                     </Field>
-                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#59234F] cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={kuisForm.acak}
-                        onChange={(e) => setKuisForm({ ...kuisForm, acak: e.target.checked })}
-                        className="h-4 w-4 rounded accent-[#70295F]"
-                      />
-                      Acak urutan soal &amp; pilihan jawaban per siswa
-                    </label>
+                    <div className="flex flex-wrap gap-4">
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#59234F] cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={kuisForm.acak}
+                          onChange={(e) => setKuisForm({ ...kuisForm, acak: e.target.checked })}
+                          className="h-4 w-4 rounded accent-[#70295F]"
+                        />
+                        Acak urutan soal &amp; pilihan jawaban per siswa
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#59234F] cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={kuisForm.tampilkanNilai}
+                          onChange={(e) => setKuisForm({ ...kuisForm, tampilkanNilai: e.target.checked })}
+                          className="h-4 w-4 rounded accent-[#70295F]"
+                        />
+                        Tampilkan nilai ke siswa
+                      </label>
+                    </div>
 
                     <div className="space-y-4 pt-2">
                       <p className="text-sm font-bold text-[#59234F]">Daftar Soal Pilihan Ganda</p>
@@ -2547,6 +2582,15 @@ export default function GuruDashboard() {
                           >
                             {k.status === "nonaktif" ? "Nonaktif" : "Aktif"}
                           </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              k.tampilkanNilai === false
+                                ? "bg-amber-50 text-amber-700"
+                                : "bg-[#FCE4F0] text-[#70295F]"
+                            }`}
+                          >
+                            {k.tampilkanNilai === false ? "Nilai disembunyikan" : "Nilai tampil ke siswa"}
+                          </span>
                         </div>
                         <p className="text-xs text-[#81506F] mt-0.5">
                           {k.kelas} &middot; {k.jumlahSoal} soal &middot; {k.jumlahMengerjakan || 0} siswa mengerjakan
@@ -2555,6 +2599,9 @@ export default function GuruDashboard() {
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                        <button onClick={() => toggleTampilNilaiKuis(k)} className={btnGhost}>
+                          {k.tampilkanNilai === false ? "Tampilkan Nilai" : "Sembunyikan Nilai"}
+                        </button>
                         <button onClick={() => toggleStatusKuis(k)} className={btnGhost}>
                           {k.status === "nonaktif" ? "Aktifkan" : "Nonaktifkan"}
                         </button>

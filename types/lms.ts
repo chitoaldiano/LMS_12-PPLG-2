@@ -148,6 +148,7 @@ export interface KuisItem {
   durasiMenit: number;
   deadline?: string | Date | null;
   acak?: boolean;
+  tampilkanNilai?: boolean;
   soal: SoalItem[];
   attempts?: AttemptItem[];
   attemptSaya?: AttemptItem | null;
@@ -170,6 +171,42 @@ export interface NilaiItem {
   nilai: number;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export type SumberNilaiSiswa = "tugas" | "kuis" | "ujian_online" | "penilaian_manual";
+
+export interface NilaiSiswaItem {
+  id: string;
+  sumber: "tugas" | "kuis" | "nilai_manual";
+  jenis: SumberNilaiSiswa;
+  jenisLabel: string;
+  judul: string;
+  mataPelajaran: string;
+  guruNama: string;
+  nilai: number | null;
+  nilaiDisembunyikan?: boolean;
+  catatan?: string | null;
+  tanggal: string | null;
+  kkm: number;
+  isRemed: boolean;
+}
+
+export interface RingkasanMapelSiswa {
+  mataPelajaran: string;
+  kkm: number;
+  jumlahNilai: number;
+  rataRata: number | null;
+  tuntas: number;
+  remed: number;
+}
+
+export interface RingkasanNilaiSiswa {
+  totalItem: number;
+  rataRata: number | null;
+  tertinggi: number | null;
+  terendah: number | null;
+  tuntas: number;
+  remed: number;
 }
 
 export interface AktivitasItem {

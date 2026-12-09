@@ -31,6 +31,7 @@ export async function GET(request: Request) {
         void _sesi;
         return {
           ...k,
+          tampilkanNilai: k.tampilkanNilai !== false,
           jumlahSoal: soal.length,
           jumlahMengerjakan: attempts.length,
           rataRata: attempts.length
@@ -94,6 +95,11 @@ export async function POST(request: Request) {
       body.deadline = parsedDeadline;
     } else {
       body.deadline = null;
+    }
+    if (typeof body?.tampilkanNilai === "boolean") {
+      body.tampilkanNilai = body.tampilkanNilai;
+    } else {
+      body.tampilkanNilai = true;
     }
     const baru = await Kuis.create(body);
     return Response.json({ success: true, data: baru }, { status: 201 });

@@ -198,6 +198,7 @@ export async function PUT(request: Request, { params }: Params) {
       }
     }
     if (typeof body?.acak === "boolean") update.acak = body.acak;
+    if (typeof body?.tampilkanNilai === "boolean") update.tampilkanNilai = body.tampilkanNilai;
     if (body?.status === "aktif" || body?.status === "nonaktif") update.status = body.status;
     if (Array.isArray(body?.soal) && body.soal.length > 0) update.soal = body.soal;
 

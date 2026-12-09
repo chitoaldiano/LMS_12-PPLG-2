@@ -44,6 +44,7 @@ export interface IKuis extends Document {
   durasiMenit: number;
   deadline?: Date | null;
   acak?: boolean;
+  tampilkanNilai?: boolean;
   soal: ISoal[];
   sesi: ISesi[];
   attempts: IAttempt[];
@@ -103,6 +104,7 @@ const KuisSchema = new Schema<IKuis>(
     durasiMenit: { type: Number, default: 30 },
     deadline: { type: Date, default: null },
     acak: { type: Boolean, default: false },
+    tampilkanNilai: { type: Boolean, default: true },
     soal: { type: [SoalSchema], required: true },
     sesi: { type: [SesiSchema], default: [] },
     attempts: [AttemptSchema],
