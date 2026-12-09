@@ -39,6 +39,15 @@ export interface KelasItem {
   updatedAt?: string;
 }
 
+export interface PengajarMapelItem {
+  guru: {
+    _id: string;
+    nama: string;
+    email?: string;
+  } | string;
+  kelas: string[];
+}
+
 export interface MataPelajaranItem {
   _id: string;
   nama: string;
@@ -46,6 +55,7 @@ export interface MataPelajaranItem {
   kelompok: "Umum" | "Kejuruan" | string;
   jurusan?: string;
   kkm?: number;
+  pengajar?: PengajarMapelItem[];
   createdAt?: string;
   updatedAt?: string;
 }
@@ -213,4 +223,25 @@ export interface AktivitasItem {
   label?: string;
   judul?: string;
   waktu: string | undefined;
+}
+
+export interface PasswordResetRequestItem {
+  _id: string;
+  user: {
+    _id: string;
+    nama: string;
+    role: UserRole;
+    username?: string;
+    email?: string;
+    nisn?: string;
+    nip?: string;
+    kelas?: string;
+  } | null;
+  identifier: string;
+  catatan?: string;
+  status: "pending" | "approved" | "rejected";
+  diprosesOleh?: { _id: string; nama: string } | null;
+  waktuDiproses?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 }

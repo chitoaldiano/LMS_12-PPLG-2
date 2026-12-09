@@ -55,6 +55,57 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetIdentifier, setResetIdentifier] = useState("");
+  const [resetCatatan, setResetCatatan] = useState("");
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetFeedback, setResetFeedback] = useState<{ tipe: "ok" | "err"; teks: string } | null>(null);
+
+  function bukaModalReset() {
+    setResetIdentifier(identifier);
+    setResetCatatan("");
+    setResetFeedback(null);
+    setShowResetModal(true);
+  }
+
+  async function handleResetRequest(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setResetFeedback(null);
+    setResetLoading(true);
+    try {
+      const res = await fetch("/api/users/reset-request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          identifier: resetIdentifier,
+          catatan: resetCatatan,
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok || !result.success) {
+        setResetFeedback({
+          tipe: "err",
+          teks: result.message || "Gagal mengirim permintaan reset password.",
+        });
+      } else {
+        setResetFeedback({
+          tipe: "ok",
+          teks:
+            result.message ||
+            "Permintaan reset password telah dikirim ke Administrator IT.",
+        });
+        setResetCatatan("");
+      }
+    } catch {
+      setResetFeedback({
+        tipe: "err",
+        teks: "Tidak dapat terhubung ke server. Periksa koneksi internet Anda.",
+      });
+    } finally {
+      setResetLoading(false);
+    }
+  }
+
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setErrorMsg("");
@@ -366,6 +417,13 @@ export default function LoginPage() {
                     >
                       Password
                     </label>
+                    <button
+                      type="button"
+                      onClick={bukaModalReset}
+                      className="text-xs font-semibold text-[#BD4564] hover:text-[#501D45] underline-offset-2 hover:underline transition-colors cursor-pointer"
+                    >
+                      Lupa password?
+                    </button>
                   </div>
                   <div className="relative">
                     <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#8E7E8B]">
@@ -462,16 +520,119 @@ export default function LoginPage() {
               {/* Support & Help Note */}
               <div className="mt-8 border-t border-[#EDE3E9] pt-4 text-center">
                 <p className="text-xs text-[#8E7E8B]">
-                  Kendala akses akun atau lupa password?
+                  Lupa password atau kendala akses akun?
                 </p>
-                <p className="mt-1 text-xs font-semibold text-[#501D45]">
-                  Hubungi staf Administrator IT di Ruang Tata Usaha SMK Citra Negara.
-                </p>
+                <div className="mt-1.5 flex flex-col items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={bukaModalReset}
+                    className="text-xs font-bold text-[#BD4564] hover:text-[#501D45] underline underline-offset-2 transition-colors cursor-pointer"
+                  >
+                    Ajukan Permintaan Reset Password ke Admin
+                  </button>
+                  <p className="text-[11px] text-[#8E7E8B]">
+                    Atau hubungi Administrator IT di Ruang Tata Usaha SMK Citra Negara.
+                  </p>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Modal Ajukan Reset Password ke Admin */}
+      {showResetModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#2A0E27]/55 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#EDE3E9] bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div>
+                <h3 className="text-lg font-extrabold text-[#42163B]">
+                  Ajukan Reset Password
+                </h3>
+                <p className="text-xs text-[#685664] mt-0.5">
+                  Permintaan akan diteruskan ke Administrator IT untuk mereset password akun Anda.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowResetModal(false)}
+                className="text-[#8E7E8B] hover:text-[#42163B] text-xl leading-none cursor-pointer"
+                aria-label="Tutup"
+              >
+                &times;
+              </button>
+            </div>
+
+            {resetFeedback && (
+              <div
+                role="alert"
+                className={`mb-4 rounded-xl border p-3 text-xs font-medium leading-relaxed ${
+                  resetFeedback.tipe === "ok"
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200"
+                    : "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200"
+                }`}
+              >
+                {resetFeedback.teks}
+              </div>
+            )}
+
+            <form onSubmit={handleResetRequest} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="reset-identifier"
+                  className="mb-1.5 block text-xs font-bold text-[#42163B]"
+                >
+                  Identitas Akun (NISN / Email / NIP / Username)
+                </label>
+                <input
+                  id="reset-identifier"
+                  type="text"
+                  required
+                  value={resetIdentifier}
+                  onChange={(e) => setResetIdentifier(e.target.value)}
+                  placeholder="Masukkan NISN, Email, NIP, atau Username"
+                  className="h-11 w-full rounded-xl border border-[#EDE3E9] bg-white px-3.5 text-xs text-[#1E161C] outline-none transition-all placeholder:text-[#AFA1AC] focus:border-[#D45D79] focus:ring-4 focus:ring-[#D45D79]/15 sm:text-sm"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="reset-catatan"
+                  className="mb-1.5 block text-xs font-bold text-[#42163B]"
+                >
+                  Keterangan Tambahan (opsional)
+                </label>
+                <input
+                  id="reset-catatan"
+                  type="text"
+                  maxLength={200}
+                  value={resetCatatan}
+                  onChange={(e) => setResetCatatan(e.target.value)}
+                  placeholder="Contoh: Nama lengkap / kelas X PPLG 1"
+                  className="h-11 w-full rounded-xl border border-[#EDE3E9] bg-white px-3.5 text-xs text-[#1E161C] outline-none transition-all placeholder:text-[#AFA1AC] focus:border-[#D45D79] focus:ring-4 focus:ring-[#D45D79]/15 sm:text-sm"
+                />
+              </div>
+
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowResetModal(false)}
+                  className="h-10 flex-1 rounded-xl border border-[#EDE3E9] text-xs font-bold text-[#685664] hover:bg-[#FAF7F9] transition cursor-pointer"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="submit"
+                  disabled={resetLoading}
+                  className="h-10 flex-1 rounded-xl bg-[#501D45] px-4 text-xs font-bold text-white shadow-sm hover:bg-[#3B1333] transition disabled:opacity-60 cursor-pointer"
+                >
+                  {resetLoading ? "Mengirim..." : "Kirim Permintaan"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

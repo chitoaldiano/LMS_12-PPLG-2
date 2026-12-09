@@ -4,6 +4,7 @@ import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode }
 import { useRouter } from "next/navigation";
 import ThemeToggle from "@/components/ThemeToggle";
 import { verifyClientSession } from "@/lib/clientSession";
+import type { KelasItem } from "@/types/lms";
 
 const INPUT_CLASS =
   "box-border w-full min-w-0 max-w-full rounded-xl border border-[#E9D5E1] bg-white px-4 py-3 text-sm text-[#4C3447] outline-none transition placeholder:text-[#B99EAF] hover:border-[#D9A9C4] focus:border-[#A53D78] focus:ring-4 focus:ring-[#D95A91]/10";
@@ -46,12 +47,35 @@ export default function TambahSiswaPage() {
   const [errorMsg, setErrorMsg] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [kelasList, setKelasList] = useState<KelasItem[]>([]);
 
   useEffect(() => {
     let aktif = true;
+    const params = new URLSearchParams(window.location.search);
+    const kelasParam = params.get("kelas")?.trim() || "";
+
     verifyClientSession("admin").then((u) => {
       if (aktif && !u) router.replace("/login");
     });
+    fetch("/api/kelas")
+      .then((res) => res.json())
+      .then((result) => {
+        if (aktif && result.success && Array.isArray(result.data)) {
+          const daftar: KelasItem[] = result.data;
+          setKelasList(daftar);
+          if (kelasParam) {
+            const cocok = daftar.find((k) => k.namaKelas === kelasParam);
+            if (cocok) {
+              setForm((prev) => ({
+                ...prev,
+                kelas: cocok.namaKelas,
+                jurusan: cocok.jurusan || prev.jurusan,
+              }));
+            }
+          }
+        }
+      })
+      .catch(() => {});
     return () => {
       aktif = false;
     };
@@ -128,7 +152,7 @@ export default function TambahSiswaPage() {
         return;
       }
 
-      router.push("/admin#daftar-user");
+      router.push("/admin#kelas-siswa");
     } catch {
       setErrorMsg("Tidak bisa terhubung ke server. Periksa koneksi lalu coba lagi.");
       setIsSubmitting(false);
@@ -309,7 +333,31 @@ export default function TambahSiswaPage() {
               />
               <div className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
                 <Field label="Kelas" required>
-                  <input required placeholder="Contoh: XI PPLG 1" value={form.kelas} onChange={(event) => setForm({ ...form, kelas: event.target.value })} className={INPUT_CLASS} />
+                  {kelasList.length > 0 ? (
+                    <select
+                      required
+                      value={form.kelas}
+                      onChange={(event) => {
+                        const dipilih = event.target.value;
+                        const info = kelasList.find((k) => k.namaKelas === dipilih);
+                        setForm({
+                          ...form,
+                          kelas: dipilih,
+                          jurusan: info ? info.jurusan : form.jurusan,
+                        });
+                      }}
+                      className={INPUT_CLASS}
+                    >
+                      <option value="">Pilih kelas</option>
+                      {kelasList.map((k) => (
+                        <option key={k._id} value={k.namaKelas}>
+                          {k.namaKelas}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input required placeholder="Contoh: XI PPLG 1" value={form.kelas} onChange={(event) => setForm({ ...form, kelas: event.target.value })} className={INPUT_CLASS} />
+                  )}
                 </Field>
                 <Field label="Jurusan" required>
                   <input required placeholder="Contoh: PPLG" value={form.jurusan} onChange={(event) => setForm({ ...form, jurusan: event.target.value })} className={INPUT_CLASS} />

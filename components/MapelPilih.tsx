@@ -1,50 +1,110 @@
 "use client";
 
-// Pemilih mata pelajaran (bisa pilih lebih dari satu) dari daftar yang dibuat Admin.
-// Nilainya tetap berupa teks dipisah koma ("Matematika, Fisika"), jadi kode form yang lama tidak perlu diubah.
-// Kalau Admin belum membuat daftar mapel sama sekali, tampil input teks biasa seperti sebelumnya.
+import { useMemo, useState } from "react";
+import type { MataPelajaranItem } from "@/types/lms";
 
-const inputCls =
-  "w-full px-3 py-2.5 rounded-xl border border-[#E8D5E1] bg-white text-sm text-[#59234F] focus:outline-none focus:ring-2 focus:ring-[#D94383] transition";
+// Pemilih mata pelajaran (bisa pilih lebih dari satu) dari daftar resmi yang dibuat Admin/Kurikulum.
+// Nilainya tetap berupa teks dipisah koma ("Matematika, Pemrograman Web"), jadi kode form yang lama tetap kompatibel.
+// Tidak menggunakan input manual: guru hanya boleh memilih dari daftar mata pelajaran resmi.
 
 export default function MapelPilih({
   value,
   onChange,
   daftar,
+  items,
 }: {
   value: string;
   onChange: (v: string) => void;
   daftar: string[];
+  items?: MataPelajaranItem[];
 }) {
+  const [filterJurusan, setFilterJurusan] = useState<string>("semua");
+
   const terpilih = value
     .split(",")
     .map((m) => m.trim())
     .filter(Boolean);
 
-  if (daftar.length === 0) {
+  const metaByNama = useMemo(() => {
+    const map = new Map<string, MataPelajaranItem>();
+    for (const item of items || []) {
+      map.set(item.nama, item);
+    }
+    return map;
+  }, [items]);
+
+  const daftarJurusan = useMemo(() => {
+    if (!items || items.length === 0) return [];
+    const set = new Set<string>();
+    for (const item of items) {
+      if (item.jurusan) set.add(item.jurusan);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "id"));
+  }, [items]);
+
+  const semuaNama = useMemo(() => {
+    const base = items && items.length > 0 ? items.map((m) => m.nama) : daftar;
+    const tambahan = terpilih.filter((m) => !base.includes(m));
+    return [...base, ...tambahan];
+  }, [items, daftar, terpilih]);
+
+  const namaTampil = useMemo(() => {
+    if (!items || items.length === 0 || filterJurusan === "semua") {
+      return semuaNama;
+    }
+    return semuaNama.filter((nama) => {
+      const meta = metaByNama.get(nama);
+      if (!meta) return true;
+      if (filterJurusan === "Umum") return !meta.jurusan;
+      return meta.jurusan === filterJurusan;
+    });
+  }, [items, filterJurusan, semuaNama, metaByNama]);
+
+  if (semuaNama.length === 0) {
     return (
-      <input
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="Contoh: Matematika, Fisika"
-        className={inputCls}
-      />
+      <div className="rounded-xl border border-dashed border-[#E8D5E1] bg-[#FFF9FC] px-3.5 py-3 text-xs text-[#81506F]">
+        Belum ada mata pelajaran terdaftar. Pilih dan tambahkan dulu di menu{" "}
+        <strong>Mata Pelajaran</strong>.
+      </div>
     );
   }
 
   function toggle(nama: string) {
-    const baru = terpilih.includes(nama) ? terpilih.filter((m) => m !== nama) : [...terpilih, nama];
+    const baru = terpilih.includes(nama)
+      ? terpilih.filter((m) => m !== nama)
+      : [...terpilih, nama];
     onChange(baru.join(", "));
   }
 
-  // Mapel lama milik guru yang tidak ada di daftar resmi tetap ditampilkan (supaya tidak hilang diam-diam)
-  const tambahan = terpilih.filter((m) => !daftar.includes(m));
-
   return (
-    <div>
+    <div className="space-y-2.5">
+      {daftarJurusan.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 pb-1">
+          {[
+            { key: "semua", label: "Semua" },
+            { key: "Umum", label: "Umum" },
+            ...daftarJurusan.map((j) => ({ key: j, label: j })),
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setFilterJurusan(tab.key)}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                filterJurusan === tab.key
+                  ? "bg-[#5B1F4B] text-white border-[#5B1F4B]"
+                  : "bg-[#FFF9FC] text-[#81506F] border-[#E8D5E1] hover:border-[#D94383]"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="flex flex-wrap gap-2">
-        {[...daftar, ...tambahan].map((nama) => {
+        {namaTampil.map((nama) => {
           const aktif = terpilih.includes(nama);
+          const meta = metaByNama.get(nama);
           return (
             <button
               type="button"
@@ -56,13 +116,23 @@ export default function MapelPilih({
                   : "bg-white text-[#81506F] border-[#E8D5E1] hover:border-[#D94383] hover:text-[#70295F]"
               }`}
             >
-              {nama}
+              <span>{nama}</span>
+              {meta && (
+                <span
+                  className={`ml-1.5 text-[10px] ${
+                    aktif ? "text-white/80" : "text-[#B596AA]"
+                  }`}
+                >
+                  &middot; {meta.jurusan || "Umum"}
+                </span>
+              )}
             </button>
           );
         })}
       </div>
-      <p className="text-[11px] text-[#B596AA] mt-1.5">
-        Klik untuk memilih, bisa lebih dari satu. Belum ada di daftar? Tambahkan dulu di menu Mata Pelajaran.
+
+      <p className="text-[11px] text-[#B596AA]">
+        Klik untuk memilih mata pelajaran (sesuai jurusan masing-masing), bisa lebih dari satu.
       </p>
     </div>
   );

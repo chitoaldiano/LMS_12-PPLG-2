@@ -4,7 +4,12 @@
 // Nama mapel dipakai sebagai penghubung ke guru, materi, tugas, kuis, dan nilai,
 // jadi nama TIDAK bisa diubah setelah dibuat.
 
-import mongoose, { Schema, Document, Model } from "mongoose";
+import mongoose, { Schema, Document, Model, Types } from "mongoose";
+
+export interface IPengajarMapel {
+  guru: Types.ObjectId;
+  kelas: string[];
+}
 
 export interface IMataPelajaran extends Document {
   nama: string;
@@ -12,6 +17,7 @@ export interface IMataPelajaran extends Document {
   kelompok: "Umum" | "Kejuruan";
   jurusan?: string;
   kkm: number;
+  pengajar?: IPengajarMapel[];
 }
 
 const MataPelajaranSchema = new Schema<IMataPelajaran>(
@@ -42,6 +48,21 @@ const MataPelajaranSchema = new Schema<IMataPelajaran>(
       max: 100,
       default: 75,
     },
+    pengajar: [
+      {
+        guru: {
+          type: Schema.Types.ObjectId,
+          ref: "User",
+          required: true,
+        },
+        kelas: [
+          {
+            type: String,
+            trim: true,
+          },
+        ],
+      },
+    ],
   },
   { timestamps: true, collection: "mapel" }
 );

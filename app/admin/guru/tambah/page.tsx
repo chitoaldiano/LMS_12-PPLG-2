@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import MapelPilih from "@/components/MapelPilih";
 import ThemeToggle from "@/components/ThemeToggle";
 import { verifyClientSession } from "@/lib/clientSession";
+import type { MataPelajaranItem } from "@/types/lms";
 
 const INPUT_CLASS =
   "block w-full min-w-0 max-w-full rounded-xl border border-[#E9D5E1] bg-white px-4 py-3 text-sm text-[#4C3447] outline-none transition placeholder:text-[#B99EAF] hover:border-[#D9A9C4] focus:border-[#A53D78] focus:ring-4 focus:ring-[#D95A91]/10";
@@ -26,6 +27,7 @@ interface FormGuruState {
 export default function TambahGuruPage() {
   const router = useRouter();
 
+  const [mapelList, setMapelList] = useState<MataPelajaranItem[]>([]);
   const [daftarMapel, setDaftarMapel] = useState<string[]>([]);
   const [isLoadingMapel, setIsLoadingMapel] = useState(true);
 
@@ -40,6 +42,7 @@ export default function TambahGuruPage() {
       .then((response) => response.json())
       .then((result) => {
         if (aktif && result.success && Array.isArray(result.data)) {
+          setMapelList(result.data);
           setDaftarMapel(result.data.map((mapel: { nama: string }) => mapel.nama));
         }
       })
@@ -326,7 +329,7 @@ export default function TambahGuruPage() {
               />
               <Field label="Mata Pelajaran" required>
                 <div className="w-full min-w-0 max-w-full rounded-xl border border-[#E9D5E1] bg-white p-2 [overflow-wrap:anywhere] transition focus-within:border-[#A53D78] focus-within:ring-4 focus-within:ring-[#D95A91]/10 [&_*]:max-w-full [&_input]:min-w-0 [&_input]:w-full [&_button]:whitespace-normal [&_button]:break-words">
-                  <MapelPilih value={form.mataPelajaran} onChange={(value) => setForm({ ...form, mataPelajaran: value })} daftar={daftarMapel} />
+                  <MapelPilih value={form.mataPelajaran} onChange={(value) => setForm({ ...form, mataPelajaran: value })} daftar={daftarMapel} items={mapelList} />
                 </div>
                 <p className="mt-2 text-xs leading-5 text-[#A4879A]">
                   {isLoadingMapel

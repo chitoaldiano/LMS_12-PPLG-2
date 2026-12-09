@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import connectDB from "@/lib/mongodb";
 import User from "@/models/User";
 import Kelas from "@/models/Kelas";
+import MataPelajaran from "@/models/MataPelajaran";
 import Materi from "@/models/Materi";
 import Tugas from "@/models/Tugas";
 import Kuis from "@/models/Kuis";
@@ -114,8 +115,9 @@ export async function GET(request: Request) {
         }
       }
 
-      // Kumpulkan guru yang aktif mengajar di tiap kelas
-      const [materiList, tugasList, kuisList, nilaiList] = await Promise.all([
+      // Kumpulkan guru yang aktif mengajar di tiap kelas (dari penugasan mapel + materi/tugas/kuis/nilai)
+      const [mapelList, materiList, tugasList, kuisList, nilaiList] = await Promise.all([
+        MataPelajaran.find({}, "nama pengajar").populate("pengajar.guru", "nama mataPelajaran").lean(),
         Materi.find({}, "kelas guru mataPelajaran").populate("guru", "nama mataPelajaran").lean(),
         Tugas.find({}, "kelas guru mataPelajaran").populate("guru", "nama mataPelajaran").lean(),
         Kuis.find({}, "kelas guru mataPelajaran").populate("guru", "nama mataPelajaran").lean(),
@@ -146,6 +148,13 @@ export async function GET(request: Request) {
         }
       }
 
+      for (const mp of mapelList as any[]) {
+        for (const p of mp.pengajar || []) {
+          for (const kName of p.kelas || []) {
+            catatGuru(kName, p.guru, mp.nama);
+          }
+        }
+      }
       for (const m of materiList as any[]) catatGuru(m.kelas, m.guru, m.mataPelajaran);
       for (const t of tugasList as any[]) catatGuru(t.kelas, t.guru, t.mataPelajaran);
       for (const k of kuisList as any[]) catatGuru(k.kelas, k.guru, k.mataPelajaran);

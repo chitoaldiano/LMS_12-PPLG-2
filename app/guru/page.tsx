@@ -245,8 +245,48 @@ export default function GuruDashboard() {
     router.push("/login");
   }
 
-  // Daftar mata pelajaran guru (buat dropdown), fallback ke input teks kalau kosong
-  const daftarMapel = user?.mataPelajaran?.length ? user.mataPelajaran : [];
+  // Daftar mata pelajaran guru (tidak manual: ambil dari pengampu atau daftar master mapel)
+  const daftarMapel = user?.mataPelajaran?.length
+    ? user.mataPelajaran
+    : mapelList.map((m) => m.nama);
+
+  function mapelCocokKelas(namaMapel: string, namaKelas: string): boolean {
+    if (!namaMapel || !namaKelas) return true;
+    return kelasUntukMapel(namaMapel).some((k) => k.namaKelas === namaKelas);
+  }
+
+  function mapelUntukKelas(namaKelas: string): string[] {
+    if (!namaKelas) return daftarMapel;
+    return daftarMapel.filter((nama) => mapelCocokKelas(nama, namaKelas));
+  }
+
+  function kelasUntukMapel(namaMapel: string): KelasItem[] {
+    if (!namaMapel) return kelasList;
+    const mapelObj = mapelList.find(
+      (m) => m.nama.toLowerCase() === namaMapel.trim().toLowerCase()
+    );
+    const jMapel = (mapelObj?.jurusan || "").trim().toUpperCase();
+
+    // Jika guru ini ditugaskan ke kelas tertentu pada mapel tersebut, tampilkan kelas penugasannya
+    if (mapelObj && user?._id && Array.isArray(mapelObj.pengajar)) {
+      const tugasGuru = mapelObj.pengajar.find((p) => {
+        const gid = typeof p.guru === "object" && p.guru !== null ? p.guru._id : String(p.guru);
+        return gid === user._id;
+      });
+      if (tugasGuru && Array.isArray(tugasGuru.kelas) && tugasGuru.kelas.length > 0) {
+        const setAssigned = new Set(tugasGuru.kelas);
+        const filtered = kelasList.filter(
+          (k) => setAssigned.has(k.namaKelas) && (!jMapel || (k.jurusan || "").trim().toUpperCase() === jMapel)
+        );
+        if (filtered.length > 0) return filtered;
+      }
+    }
+
+    if (!jMapel) return kelasList;
+    return kelasList.filter(
+      (k) => (k.jurusan || "").trim().toUpperCase() === jMapel
+    );
+  }
 
   // ===================== MATERI =====================
   const [showMateriForm, setShowMateriForm] = useState(false);
@@ -1581,19 +1621,46 @@ export default function GuruDashboard() {
                       />
                     </Field>
                     <Field label="Mata Pelajaran">
-                      {daftarMapel.length ? (
-                        <select value={materiForm.mataPelajaran} onChange={(e) => setMateriForm({ ...materiForm, mataPelajaran: e.target.value })} className={inputCls}>
-                          <option value="">Pilih mata pelajaran</option>
-                          {daftarMapel.map((m: string) => <option key={m} value={m}>{m}</option>)}
-                        </select>
-                      ) : (
-                        <input value={materiForm.mataPelajaran} onChange={(e) => setMateriForm({ ...materiForm, mataPelajaran: e.target.value })} placeholder="Contoh: Pemrograman Web" className={inputCls} />
-                      )}
+                      <select
+                        value={materiForm.mataPelajaran}
+                        onChange={(e) => {
+                          const mapelBaru = e.target.value;
+                          setMateriForm({
+                            ...materiForm,
+                            mataPelajaran: mapelBaru,
+                            kelas: mapelCocokKelas(mapelBaru, materiForm.kelas) ? materiForm.kelas : "",
+                          });
+                        }}
+                        className={inputCls}
+                        disabled={daftarMapel.length === 0}
+                      >
+                        <option value="">
+                          {daftarMapel.length === 0 ? "Belum ada mata pelajaran" : "Pilih mata pelajaran"}
+                        </option>
+                        {mapelUntukKelas(materiForm.kelas).map((m: string) => (
+                          <option key={m} value={m}>{m}</option>
+                        ))}
+                      </select>
                     </Field>
                     <Field label="Kelas">
-                      <select value={materiForm.kelas} onChange={(e) => setMateriForm({ ...materiForm, kelas: e.target.value })} className={inputCls}>
+                      <select
+                        value={materiForm.kelas}
+                        onChange={(e) => {
+                          const kelasBaru = e.target.value;
+                          setMateriForm({
+                            ...materiForm,
+                            kelas: kelasBaru,
+                            mataPelajaran: mapelCocokKelas(materiForm.mataPelajaran, kelasBaru)
+                              ? materiForm.mataPelajaran
+                              : "",
+                          });
+                        }}
+                        className={inputCls}
+                      >
                         <option value="">Pilih kelas</option>
-                        {kelasList.map((k) => <option key={k._id} value={k.namaKelas}>{k.namaKelas}</option>)}
+                        {kelasUntukMapel(materiForm.mataPelajaran).map((k) => (
+                          <option key={k._id} value={k.namaKelas}>{k.namaKelas}</option>
+                        ))}
                       </select>
                     </Field>
                     <Field label="Tipe Materi">
@@ -1860,19 +1927,46 @@ export default function GuruDashboard() {
                         />
                       </Field>
                       <Field label="Mata Pelajaran">
-                        {daftarMapel.length ? (
-                          <select value={tugasForm.mataPelajaran} onChange={(e) => setTugasForm({ ...tugasForm, mataPelajaran: e.target.value })} className={inputCls}>
-                            <option value="">Pilih mata pelajaran</option>
-                            {daftarMapel.map((m: string) => <option key={m} value={m}>{m}</option>)}
-                          </select>
-                        ) : (
-                          <input value={tugasForm.mataPelajaran} onChange={(e) => setTugasForm({ ...tugasForm, mataPelajaran: e.target.value })} placeholder="Contoh: Basis Data" className={inputCls} />
-                        )}
+                        <select
+                          value={tugasForm.mataPelajaran}
+                          onChange={(e) => {
+                            const mapelBaru = e.target.value;
+                            setTugasForm({
+                              ...tugasForm,
+                              mataPelajaran: mapelBaru,
+                              kelas: mapelCocokKelas(mapelBaru, tugasForm.kelas) ? tugasForm.kelas : "",
+                            });
+                          }}
+                          className={inputCls}
+                          disabled={daftarMapel.length === 0}
+                        >
+                          <option value="">
+                            {daftarMapel.length === 0 ? "Belum ada mata pelajaran" : "Pilih mata pelajaran"}
+                          </option>
+                          {mapelUntukKelas(tugasForm.kelas).map((m: string) => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
                       </Field>
                       <Field label="Kelas">
-                        <select value={tugasForm.kelas} onChange={(e) => setTugasForm({ ...tugasForm, kelas: e.target.value })} className={inputCls}>
+                        <select
+                          value={tugasForm.kelas}
+                          onChange={(e) => {
+                            const kelasBaru = e.target.value;
+                            setTugasForm({
+                              ...tugasForm,
+                              kelas: kelasBaru,
+                              mataPelajaran: mapelCocokKelas(tugasForm.mataPelajaran, kelasBaru)
+                                ? tugasForm.mataPelajaran
+                                : "",
+                            });
+                          }}
+                          className={inputCls}
+                        >
                           <option value="">Pilih kelas</option>
-                          {kelasList.map((k) => <option key={k._id} value={k.namaKelas}>{k.namaKelas}</option>)}
+                          {kelasUntukMapel(tugasForm.mataPelajaran).map((k) => (
+                            <option key={k._id} value={k.namaKelas}>{k.namaKelas}</option>
+                          ))}
                         </select>
                       </Field>
                       <Field label="Batas Waktu (Deadline)">
@@ -2240,19 +2334,46 @@ export default function GuruDashboard() {
                         />
                       </Field>
                       <Field label="Mata Pelajaran">
-                        {daftarMapel.length ? (
-                          <select value={importForm.mataPelajaran} onChange={(e) => setImportForm({ ...importForm, mataPelajaran: e.target.value })} className={inputCls}>
-                            <option value="">Pilih mata pelajaran</option>
-                            {daftarMapel.map((m: string) => <option key={m} value={m}>{m}</option>)}
-                          </select>
-                        ) : (
-                          <input value={importForm.mataPelajaran} onChange={(e) => setImportForm({ ...importForm, mataPelajaran: e.target.value })} placeholder="Contoh: Pemrograman Web" className={inputCls} />
-                        )}
+                        <select
+                          value={importForm.mataPelajaran}
+                          onChange={(e) => {
+                            const mapelBaru = e.target.value;
+                            setImportForm({
+                              ...importForm,
+                              mataPelajaran: mapelBaru,
+                              kelas: mapelCocokKelas(mapelBaru, importForm.kelas) ? importForm.kelas : "",
+                            });
+                          }}
+                          className={inputCls}
+                          disabled={daftarMapel.length === 0}
+                        >
+                          <option value="">
+                            {daftarMapel.length === 0 ? "Belum ada mata pelajaran" : "Pilih mata pelajaran"}
+                          </option>
+                          {mapelUntukKelas(importForm.kelas).map((m: string) => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
                       </Field>
                       <Field label="Kelas">
-                        <select value={importForm.kelas} onChange={(e) => setImportForm({ ...importForm, kelas: e.target.value })} className={inputCls}>
+                        <select
+                          value={importForm.kelas}
+                          onChange={(e) => {
+                            const kelasBaru = e.target.value;
+                            setImportForm({
+                              ...importForm,
+                              kelas: kelasBaru,
+                              mataPelajaran: mapelCocokKelas(importForm.mataPelajaran, kelasBaru)
+                                ? importForm.mataPelajaran
+                                : "",
+                            });
+                          }}
+                          className={inputCls}
+                        >
                           <option value="">Pilih kelas</option>
-                          {kelasList.map((k) => <option key={k._id} value={k.namaKelas}>{k.namaKelas}</option>)}
+                          {kelasUntukMapel(importForm.mataPelajaran).map((k) => (
+                            <option key={k._id} value={k.namaKelas}>{k.namaKelas}</option>
+                          ))}
                         </select>
                       </Field>
                       <Field label="Durasi Pengerjaan (menit)">
@@ -2441,19 +2562,46 @@ export default function GuruDashboard() {
                         />
                       </Field>
                       <Field label="Mata Pelajaran">
-                        {daftarMapel.length ? (
-                          <select value={kuisForm.mataPelajaran} onChange={(e) => setKuisForm({ ...kuisForm, mataPelajaran: e.target.value })} className={inputCls}>
-                            <option value="">Pilih mata pelajaran</option>
-                            {daftarMapel.map((m: string) => <option key={m} value={m}>{m}</option>)}
-                          </select>
-                        ) : (
-                          <input value={kuisForm.mataPelajaran} onChange={(e) => setKuisForm({ ...kuisForm, mataPelajaran: e.target.value })} placeholder="Contoh: Pemrograman Web" className={inputCls} />
-                        )}
+                        <select
+                          value={kuisForm.mataPelajaran}
+                          onChange={(e) => {
+                            const mapelBaru = e.target.value;
+                            setKuisForm({
+                              ...kuisForm,
+                              mataPelajaran: mapelBaru,
+                              kelas: mapelCocokKelas(mapelBaru, kuisForm.kelas) ? kuisForm.kelas : "",
+                            });
+                          }}
+                          className={inputCls}
+                          disabled={daftarMapel.length === 0}
+                        >
+                          <option value="">
+                            {daftarMapel.length === 0 ? "Belum ada mata pelajaran" : "Pilih mata pelajaran"}
+                          </option>
+                          {mapelUntukKelas(kuisForm.kelas).map((m: string) => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
                       </Field>
                       <Field label="Kelas">
-                        <select value={kuisForm.kelas} onChange={(e) => setKuisForm({ ...kuisForm, kelas: e.target.value })} className={inputCls}>
+                        <select
+                          value={kuisForm.kelas}
+                          onChange={(e) => {
+                            const kelasBaru = e.target.value;
+                            setKuisForm({
+                              ...kuisForm,
+                              kelas: kelasBaru,
+                              mataPelajaran: mapelCocokKelas(kuisForm.mataPelajaran, kelasBaru)
+                                ? kuisForm.mataPelajaran
+                                : "",
+                            });
+                          }}
+                          className={inputCls}
+                        >
                           <option value="">Pilih kelas</option>
-                          {kelasList.map((k) => <option key={k._id} value={k.namaKelas}>{k.namaKelas}</option>)}
+                          {kelasUntukMapel(kuisForm.mataPelajaran).map((k) => (
+                            <option key={k._id} value={k.namaKelas}>{k.namaKelas}</option>
+                          ))}
                         </select>
                       </Field>
                       <Field label="Durasi Pengerjaan (menit)">
@@ -2649,9 +2797,25 @@ export default function GuruDashboard() {
                   <div className="px-6 py-5 border-b border-[#F0DCE8] bg-[#FFF9FC] space-y-4">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <Field label="Kelas">
-                        <select value={nilaiForm.kelas} onChange={(e) => setNilaiForm({ ...nilaiForm, kelas: e.target.value, siswa: "" })} className={inputCls}>
+                        <select
+                          value={nilaiForm.kelas}
+                          onChange={(e) => {
+                            const kelasBaru = e.target.value;
+                            setNilaiForm({
+                              ...nilaiForm,
+                              kelas: kelasBaru,
+                              siswa: "",
+                              mataPelajaran: mapelCocokKelas(nilaiForm.mataPelajaran, kelasBaru)
+                                ? nilaiForm.mataPelajaran
+                                : "",
+                            });
+                          }}
+                          className={inputCls}
+                        >
                           <option value="">Pilih kelas</option>
-                          {kelasList.map((k) => <option key={k._id} value={k.namaKelas}>{k.namaKelas}</option>)}
+                          {kelasUntukMapel(nilaiForm.mataPelajaran).map((k) => (
+                            <option key={k._id} value={k.namaKelas}>{k.namaKelas}</option>
+                          ))}
                         </select>
                       </Field>
                       <Field label="Siswa">
@@ -2661,14 +2825,28 @@ export default function GuruDashboard() {
                         </select>
                       </Field>
                       <Field label="Mata Pelajaran">
-                        {daftarMapel.length ? (
-                          <select value={nilaiForm.mataPelajaran} onChange={(e) => setNilaiForm({ ...nilaiForm, mataPelajaran: e.target.value })} className={inputCls}>
-                            <option value="">Pilih mata pelajaran</option>
-                            {daftarMapel.map((m: string) => <option key={m} value={m}>{m}</option>)}
-                          </select>
-                        ) : (
-                          <input value={nilaiForm.mataPelajaran} onChange={(e) => setNilaiForm({ ...nilaiForm, mataPelajaran: e.target.value })} placeholder="Contoh: Matematika" className={inputCls} />
-                        )}
+                        <select
+                          value={nilaiForm.mataPelajaran}
+                          onChange={(e) => {
+                            const mapelBaru = e.target.value;
+                            const tetapKelas = mapelCocokKelas(mapelBaru, nilaiForm.kelas);
+                            setNilaiForm({
+                              ...nilaiForm,
+                              mataPelajaran: mapelBaru,
+                              kelas: tetapKelas ? nilaiForm.kelas : "",
+                              siswa: tetapKelas ? nilaiForm.siswa : "",
+                            });
+                          }}
+                          className={inputCls}
+                          disabled={daftarMapel.length === 0}
+                        >
+                          <option value="">
+                            {daftarMapel.length === 0 ? "Belum ada mata pelajaran" : "Pilih mata pelajaran"}
+                          </option>
+                          {mapelUntukKelas(nilaiForm.kelas).map((m: string) => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
                       </Field>
                       <Field label="Jenis Penilaian">
                         <select value={nilaiForm.jenis} onChange={(e) => setNilaiForm({ ...nilaiForm, jenis: e.target.value as "penilaian_manual" | "kuis" | "ujian_online" | "tugas" })} className={inputCls}>

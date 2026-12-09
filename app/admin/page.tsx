@@ -5,8 +5,11 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import ThemeToggle from "@/components/ThemeToggle";
 import MapelPilih from "@/components/MapelPilih";
+import MapelPilihTambahModal from "@/components/MapelPilihTambahModal";
+import MapelPengajarDropdown from "@/components/MapelPengajarDropdown";
 import ProfilPanel from "@/components/ProfilPanel";
 import ImportUsersModal from "@/components/ImportUsersModal";
+import { JURUSAN_SEKOLAH } from "@/lib/mapelCatalog";
 import { verifyClientSession, logoutClient } from "@/lib/clientSession";
 import { RekapNilai, GuruPerKelas } from "@/components/Laporan";
 import type {
@@ -15,6 +18,7 @@ import type {
   MataPelajaranItem,
   PengumumanItem,
   WaliKelasPopulated,
+  PasswordResetRequestItem,
 } from "@/types/lms";
 
 const ROLE_LABEL: Record<string, string> = {
@@ -196,8 +200,7 @@ function waktuRelatif(tanggal: string | Date | undefined | null): string {
 const NAV_ITEMS = [
   { key: "beranda", label: "Beranda", icon: Icon.beranda },
   { key: "guru", label: "Guru", icon: Icon.guru },
-  { key: "siswa", label: "Siswa", icon: Icon.siswa },
-  { key: "kelas", label: "Kelas", icon: Icon.kelas },
+  { key: "kelas", label: "Kelas & Siswa", icon: Icon.kelas },
   { key: "mapel", label: "Mata Pelajaran", icon: Icon.mapel },
   { key: "pengumuman", label: "Pengumuman", icon: Icon.pengumuman },
   { key: "user", label: "User", icon: Icon.user },
@@ -246,6 +249,9 @@ export default function AdminDashboard() {
   const [kelasList, setKelasList] = useState<KelasItem[]>([]);
   const [isLoadingKelas, setIsLoadingKelas] = useState(true);
   const [kelasDihapus, setKelasDihapus] = useState<KelasItem | null>(null);
+  const [kelasTingkatFilter, setKelasTingkatFilter] = useState("semua");
+  const [kelasJurusanFilter, setKelasJurusanFilter] = useState("semua");
+  const [selectedKelasNama, setSelectedKelasNama] = useState<string>("");
 
   const [kelasDiedit, setKelasDiedit] = useState<KelasItem | null>(null);
   const [formEditKelas, setFormEditKelas] = useState<FormEditKelasState>({
@@ -270,6 +276,9 @@ export default function AdminDashboard() {
 
   const [mapelList, setMapelList] = useState<MataPelajaranItem[]>([]);
   const [isLoadingMapel, setIsLoadingMapel] = useState(true);
+  const [showPilihMapel, setShowPilihMapel] = useState(false);
+  const [mapelJurusanFilter, setMapelJurusanFilter] = useState("semua");
+  const [expandedMapelId, setExpandedMapelId] = useState<string | null>(null);
   const [showFormMapel, setShowFormMapel] = useState(false);
   const [mapelEditId, setMapelEditId] = useState<string | null>(null);
   const [formMapel, setFormMapel] = useState<FormMapelState>(FORM_MAPEL_KOSONG);
@@ -284,12 +293,22 @@ export default function AdminDashboard() {
   const [searchOpenAdmin, setSearchOpenAdmin] = useState(false);
   const [importRole, setImportRole] = useState<"siswa" | "guru" | null>(null);
 
+  const [resetRequests, setResetRequests] = useState<PasswordResetRequestItem[]>([]);
+  const [isLoadingReset, setIsLoadingReset] = useState(true);
+  const [resetCustomPw, setResetCustomPw] = useState<Record<string, string>>({});
+  const [processingResetId, setProcessingResetId] = useState<string | null>(null);
+  const [approvedResetResult, setApprovedResetResult] = useState<{
+    nama: string;
+    identifier: string;
+    tempPassword: string;
+  } | null>(null);
+  const [resetActionError, setResetActionError] = useState("");
+
   useEffect(() => {
     const handleHash = () => {
       const hash = window.location.hash.replace("#", "").toLowerCase();
       if (hash === "daftar-user" || hash === "guru") setActiveNav("guru");
-      else if (hash === "siswa") setActiveNav("siswa");
-      else if (hash === "kelas") setActiveNav("kelas");
+      else if (hash === "siswa" || hash === "kelas" || hash === "kelola-kelas" || hash === "kelas-siswa") setActiveNav("kelas");
       else if (hash === "mapel") setActiveNav("mapel");
       else if (hash === "pengumuman") setActiveNav("pengumuman");
       else if (hash === "user") setActiveNav("user");
@@ -319,6 +338,7 @@ export default function AdminDashboard() {
     muatUlangKelas();
     muatUlangPengumuman();
     muatUlangMapel();
+    muatUlangResetRequests();
     verifyClientSession("admin").then((verified) => {
       if (!active) return;
       if (!verified) {
@@ -365,11 +385,65 @@ export default function AdminDashboard() {
       .catch(() => setIsLoadingMapel(false));
   }
 
+  function muatUlangResetRequests() {
+    setIsLoadingReset(true);
+    fetch("/api/users/reset-request")
+      .then((res) => res.json())
+      .then((result) => {
+        if (result.success && Array.isArray(result.data)) setResetRequests(result.data);
+        setIsLoadingReset(false);
+      })
+      .catch(() => setIsLoadingReset(false));
+  }
+
+  async function prosesResetRequest(reqItem: PasswordResetRequestItem, action: "approve" | "reject") {
+    setResetActionError("");
+    setProcessingResetId(reqItem._id);
+    try {
+      const res = await fetch(`/api/users/reset-request/${reqItem._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          passwordBaru: action === "approve" ? resetCustomPw[reqItem._id] || "" : undefined,
+        }),
+      });
+      const result = await res.json();
+      if (!result.success) {
+        setResetActionError(result.message || "Gagal memproses permintaan reset.");
+      } else {
+        if (action === "approve" && result.data?.tempPassword) {
+          setApprovedResetResult({
+            nama: reqItem.user?.nama || reqItem.identifier,
+            identifier: reqItem.identifier,
+            tempPassword: result.data.tempPassword,
+          });
+        }
+        setResetCustomPw((prev) => {
+          const next = { ...prev };
+          delete next[reqItem._id];
+          return next;
+        });
+        muatUlangResetRequests();
+      }
+    } catch {
+      setResetActionError("Tidak bisa terhubung ke server.");
+    } finally {
+      setProcessingResetId(null);
+    }
+  }
+
+  async function hapusResetRequest(id: string) {
+    try {
+      await fetch(`/api/users/reset-request/${id}`, { method: "DELETE" });
+      muatUlangResetRequests();
+    } catch {
+      // Abaikan
+    }
+  }
+
   function bukaTambahMapel() {
-    setMapelEditId(null);
-    setFormMapel(FORM_MAPEL_KOSONG);
-    setFormMapelError("");
-    setShowFormMapel(true);
+    setShowPilihMapel(true);
   }
 
   function bukaEditMapel(m: MataPelajaranItem) {
@@ -704,12 +778,17 @@ export default function AdminDashboard() {
     if (!kelasDihapus) return;
     try {
       await fetch(`/api/kelas/${kelasDihapus._id}`, { method: "DELETE" });
+      if (selectedKelasNama === kelasDihapus.namaKelas) {
+        setSelectedKelasNama("");
+      }
       setKelasDihapus(null);
       muatUlangKelas();
     } catch {
       setKelasDihapus(null);
     }
   }
+
+  const pendingResetCount = resetRequests.filter((r) => r.status === "pending").length;
 
   const jumlahPerRole = {
     guru: users.filter((u) => u.role === "guru").length,
@@ -752,24 +831,56 @@ export default function AdminDashboard() {
       )
     : daftarSiswa;
 
-  const kelasListTampil = query
-    ? kelasList.filter(
-        (k) =>
-          k.namaKelas.toLowerCase().includes(query) ||
-          k.tingkat.toLowerCase().includes(query) ||
-          k.jurusan.toLowerCase().includes(query) ||
-          (typeof k.waliKelas === "object" && k.waliKelas && (k.waliKelas as WaliKelasPopulated).nama?.toLowerCase().includes(query))
-      )
-    : kelasList;
+  const kelasListTampil = kelasList
+    .filter((k) => {
+      if (kelasTingkatFilter !== "semua" && k.tingkat !== kelasTingkatFilter) return false;
+      if (kelasJurusanFilter !== "semua" && k.jurusan !== kelasJurusanFilter) return false;
+      if (!query) return true;
+      const cocokKelas =
+        k.namaKelas.toLowerCase().includes(query) ||
+        k.tingkat.toLowerCase().includes(query) ||
+        k.jurusan.toLowerCase().includes(query) ||
+        (typeof k.waliKelas === "object" &&
+          k.waliKelas &&
+          (k.waliKelas as WaliKelasPopulated).nama?.toLowerCase().includes(query));
+      if (cocokKelas) return true;
+      return daftarSiswaTampil.some((s) => s.kelas === k.namaKelas);
+    })
+    .slice()
+    .sort((a, b) => {
+      const order = ["X", "XI", "XII"];
+      const ta = order.indexOf(a.tingkat);
+      const tb = order.indexOf(b.tingkat);
+      if (ta !== tb) return (ta === -1 ? 99 : ta) - (tb === -1 ? 99 : tb);
+      const cmpJur = (a.jurusan || "").localeCompare(b.jurusan || "", "id");
+      if (cmpJur !== 0) return cmpJur;
+      return a.namaKelas.localeCompare(b.namaKelas, "id", { numeric: true });
+    });
 
-  const mapelListTampil = query
-    ? mapelList.filter(
-        (m) =>
-          m.nama.toLowerCase().includes(query) ||
-          (m.kode && m.kode.toLowerCase().includes(query)) ||
-          (m.jurusan && m.jurusan.toLowerCase().includes(query))
-      )
-    : mapelList;
+  const daftarJurusanKelas = Array.from(
+    new Set(kelasList.map((k) => k.jurusan).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b, "id"));
+
+  const daftarJurusanMapel = Array.from(
+    new Set([...JURUSAN_SEKOLAH, ...mapelList.map((m) => m.jurusan || "").filter(Boolean)])
+  );
+
+  const mapelListTampil = mapelList.filter((m) => {
+    if (mapelJurusanFilter === "Umum" && m.jurusan) return false;
+    if (
+      mapelJurusanFilter !== "semua" &&
+      mapelJurusanFilter !== "Umum" &&
+      (m.jurusan || "").toUpperCase() !== mapelJurusanFilter.toUpperCase()
+    ) {
+      return false;
+    }
+    if (!query) return true;
+    return (
+      m.nama.toLowerCase().includes(query) ||
+      (m.kode && m.kode.toLowerCase().includes(query)) ||
+      (m.jurusan && m.jurusan.toLowerCase().includes(query))
+    );
+  });
 
   const daftarUserLainTampil = query
     ? daftarUserLain.filter(
@@ -794,6 +905,38 @@ export default function AdminDashboard() {
   function jumlahSiswaDiKelas(namaKelas: string): number {
     return users.filter((u) => u.role === "siswa" && u.kelas === namaKelas).length;
   }
+
+  // Siswa yang nama kelasnya belum terdaftar di data master Kelas, dikelompokkan per kelasnya sendiri (tidak digabung)
+  const namaKelasTerdaftarSet = new Set(kelasList.map((k) => k.namaKelas));
+  const extraKelasNames = Array.from(
+    new Set(
+      daftarSiswaTampil
+        .map((s) => s.kelas || "Tanpa Kelas")
+        .filter((kName) => kName === "Tanpa Kelas" || !namaKelasTerdaftarSet.has(kName))
+    )
+  ).sort((a, b) => a.localeCompare(b, "id", { numeric: true }));
+
+  const activeKelasNama =
+    selectedKelasNama &&
+    (kelasListTampil.some((k) => k.namaKelas === selectedKelasNama) ||
+      extraKelasNames.includes(selectedKelasNama))
+      ? selectedKelasNama
+      : kelasListTampil[0]?.namaKelas || extraKelasNames[0] || "";
+
+  const kelasSelectedObj = activeKelasNama
+    ? kelasList.find((k) => k.namaKelas === activeKelasNama) || null
+    : null;
+
+  const siswaKelasTerpilih = activeKelasNama
+    ? daftarSiswaTampil
+        .filter((s) =>
+          activeKelasNama === "Tanpa Kelas"
+            ? !s.kelas
+            : s.kelas === activeKelasNama
+        )
+        .slice()
+        .sort((a, b) => a.nama.localeCompare(b.nama, "id"))
+    : [];
 
   // Aktivitas terbaru: digabung dari data user & kelas asli (diurutkan dari yang terbaru)
   const daftarAktivitas = [
@@ -827,7 +970,7 @@ export default function AdminDashboard() {
   if (!currentUser) return null;
 
   return (
-    <div className="min-h-screen bg-[#FCF7FA] flex text-[#4C3447]">
+    <div className="flex h-dvh min-h-0 w-full overflow-hidden bg-[#FCF7FA] text-[#4C3447]">
       {/* Backdrop overlay di mobile saat drawer terbuka */}
       {sidebarOpen && (
         <div
@@ -894,6 +1037,11 @@ export default function AdminDashboard() {
                 >
                   <IconComp className={`w-[19px] h-[19px] shrink-0 transition-transform duration-200 ${isActive ? "scale-105" : "group-hover:scale-105"}`} />
                   <span className="flex-1 truncate md:hidden lg:inline">{item.label}</span>
+                  {item.key === "user" && pendingResetCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#D94383] text-white text-[10px] font-bold shrink-0 md:hidden lg:inline">
+                      {pendingResetCount}
+                    </span>
+                  )}
                   {isActive && <span className="hidden lg:block w-1.5 h-1.5 rounded-full bg-[#8C326B] shrink-0" />}
                 </button>
               );
@@ -914,7 +1062,7 @@ export default function AdminDashboard() {
       </aside>
 
       {/* Konten utama */}
-      <main className="flex-1 min-w-0 pb-8 max-w-none overflow-x-hidden flex flex-col">
+      <main className="flex h-dvh min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
         {/* Sticky Topbar — tampil di semua tab */}
         <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-[#F0DCE8] shadow-[0_2px_12px_rgba(91,31,75,0.06)] shrink-0">
           {/* Mobile row */}
@@ -985,7 +1133,9 @@ export default function AdminDashboard() {
                           setActiveNav("guru");
                           setSearchOpenAdmin(false);
                         } else if (daftarSiswaTampil.length > 0) {
-                          setActiveNav("siswa");
+                          const klsSiswa = daftarSiswaTampil[0]?.kelas;
+                          if (klsSiswa) setSelectedKelasNama(klsSiswa);
+                          setActiveNav("kelas");
                           setSearchOpenAdmin(false);
                         } else if (kelasListTampil.length > 0) {
                           setActiveNav("kelas");
@@ -1076,7 +1226,12 @@ export default function AdminDashboard() {
                               <button
                                 key={s._id}
                                 onClick={() => {
-                                  setActiveNav("siswa");
+                                  if (s.kelas) {
+                                    setSelectedKelasNama(s.kelas);
+                                  } else {
+                                    setSelectedKelasNama("Tanpa Kelas");
+                                  }
+                                  setActiveNav("kelas");
                                   setSearchOpenAdmin(false);
                                 }}
                                 className="w-full text-left px-3 py-1.5 rounded-lg text-xs hover:bg-[#FFF0F6] flex justify-between"
@@ -1094,6 +1249,7 @@ export default function AdminDashboard() {
                               <button
                                 key={k._id}
                                 onClick={() => {
+                                  setSelectedKelasNama(k.namaKelas);
                                   setActiveNav("kelas");
                                   setSearchOpenAdmin(false);
                                 }}
@@ -1212,7 +1368,7 @@ export default function AdminDashboard() {
         )}
 
         {/* Scrollable content area */}
-        <div className="flex-1 px-3 sm:px-6 xl:px-8 pt-5">
+        <div className="flex-1 px-3 sm:px-6 xl:px-8 pt-5 pb-8">
 
         {/* ===== BERANDA ===== */}
         {activeNav === "beranda" && (
@@ -1315,10 +1471,26 @@ export default function AdminDashboard() {
               </div>
             </section>
 
+            {/* Peringatan Permintaan Reset Password */}
+            {pendingResetCount > 0 && (
+              <div className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3.5 flex items-center justify-between gap-3 flex-wrap dark:border-amber-900/60 dark:bg-amber-950/40">
+                <div className="text-xs sm:text-sm font-semibold text-amber-900 dark:text-amber-200">
+                  Ada <strong>{pendingResetCount}</strong> permintaan reset password akun yang menunggu persetujuan Admin.
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveNav("user")}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#5B1F4B] text-white text-xs font-bold hover:bg-[#3B1333] transition cursor-pointer"
+                >
+                  Proses Sekarang &rarr;
+                </button>
+              </div>
+            )}
+
             {/* Statistik */}
             <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3 mb-5">
               <StatCard label="Total Guru" value={jumlahPerRole.guru} icon={Icon.guru} onClick={() => setActiveNav("guru")} />
-              <StatCard label="Total Siswa" value={jumlahPerRole.siswa} icon={Icon.siswa} onClick={() => setActiveNav("siswa")} />
+              <StatCard label="Total Siswa" value={jumlahPerRole.siswa} icon={Icon.siswa} onClick={() => setActiveNav("kelas")} />
               <StatCard label="Total Kelas" value={kelasList.length} icon={Icon.kelas} onClick={() => setActiveNav("kelas")} />
               <StatCard label="Total Mapel" value={mapelList.length} icon={Icon.mapel} onClick={() => setActiveNav("mapel")} />
             </div>
@@ -1349,7 +1521,7 @@ export default function AdminDashboard() {
                           d.label.toLowerCase() === "guru"
                             ? "guru"
                             : d.label.toLowerCase() === "siswa"
-                            ? "siswa"
+                            ? "kelas"
                             : "user";
                         return (
                           <button
@@ -1496,113 +1668,361 @@ export default function AdminDashboard() {
           </SectionCard>
         )}
 
-        {/* ===== SISWA ===== */}
-        {activeNav === "siswa" && (
-          <SectionCard
-            title="Daftar Siswa"
-            tambahHref="/admin/siswa/tambah"
-            tambahLabel="+ Tambah Siswa"
-            extraAction={
-              <button
-                type="button"
-                onClick={() => setImportRole("siswa")}
-                className="px-3.5 py-2 rounded-lg border border-[#E8D5E1] text-[#5B1F4B] text-sm font-medium hover:bg-[#FFF0F6] transition"
-              >
-                Import CSV / Excel
-              </button>
-            }
-          >
-            {isLoading ? (
-              <SkeletonTable />
-            ) : daftarSiswaTampil.length === 0 ? (
-              <Placeholder text={cariTeks ? `Tidak ada siswa yang cocok dengan "${cariTeks}".` : 'Belum ada siswa. Klik "+ Tambah Siswa" untuk mulai.'} />
-            ) : (
-              <div className="w-full overflow-x-auto"><table className="w-full min-w-[720px] text-sm">
-                <thead>
-                  <tr className="text-left text-[#B99EAF] border-b border-[#F0DDE8]">
-                    <th className="px-6 py-3 font-medium">Nama</th>
-                    <th className="px-6 py-3 font-medium">NIS</th>
-                    <th className="px-6 py-3 font-medium">NISN (Login)</th>
-                    <th className="px-6 py-3 font-medium">Kelas</th>
-                    <th className="px-6 py-3 font-medium">Jurusan</th>
-                    <th className="px-6 py-3 font-medium text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {daftarSiswaTampil.map((u) => (
-                    <tr key={u._id} className="border-b border-[#F8EDF3] last:border-0 hover:bg-[#FFF9FC] transition">
-                      <td className="px-6 py-3.5 text-[#4C3447] font-medium">{u.nama}</td>
-                      <td className="px-6 py-3.5 text-[#8A7182]">{u.nis || "-"}</td>
-                      <td className="px-6 py-3.5 text-[#8A7182]">{u.nisn || "-"}</td>
-                      <td className="px-6 py-3.5 text-[#8A7182]">{u.kelas || "-"}</td>
-                      <td className="px-6 py-3.5 text-[#8A7182]">{u.jurusan || "-"}</td>
-                      <td className="px-6 py-3.5 text-right">
-                        <div className="flex items-center justify-end gap-3">
-                          <button onClick={() => bukaEditUser(u)} className="text-xs font-medium text-[#5B1F4B] hover:text-[#D95A91]">
-                            Edit
-                          </button>
-                          <button onClick={() => setUserDihapus(u)} className="text-xs font-medium text-red-600 hover:text-red-700">
-                            Hapus
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table></div>
-            )}
-          </SectionCard>
-        )}
-
-        {/* ===== KELAS ===== */}
+        {/* ===== KELAS & SISWA (TERHUBUNG) ===== */}
         {activeNav === "kelas" && (
-          <SectionCard title="Kelola Kelas" tambahHref="/admin/kelas/tambah" tambahLabel="+ Tambah Kelas">
-            {isLoadingKelas ? (
+          <div className="bg-white rounded-2xl border border-[#F0DDE8] overflow-hidden shadow-[0_8px_30px_rgba(91,31,75,0.05)]">
+            {/* Header & Tombol Aksi */}
+            <div className="px-6 py-5 border-b border-[#F0DDE8] flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h2 className="font-semibold text-[#5B1F4B]">Kelas &amp; Siswa</h2>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#FCEAF2] text-[#702653] text-xs font-semibold">
+                    {kelasList.length} kelas &middot; {daftarSiswa.length} siswa
+                  </span>
+                </div>
+                <p className="text-xs text-[#8A7182] mt-1">
+                  Pilih kelas dari tingkat 10 sampai 12 di sebelah kiri untuk langsung melihat dan mengelola daftar siswanya.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setImportRole("siswa")}
+                  className="px-3.5 py-2 rounded-lg border border-[#E8D5E1] text-[#5B1F4B] text-sm font-medium hover:bg-[#FFF0F6] transition"
+                >
+                  Import Siswa
+                </button>
+                <Link
+                  href="/admin/kelas/tambah"
+                  className="px-3.5 py-2 rounded-lg border border-[#E8D5E1] text-[#5B1F4B] text-sm font-semibold hover:bg-[#FFF0F6] transition"
+                >
+                  + Tambah Kelas
+                </Link>
+                <Link
+                  href={
+                    kelasSelectedObj
+                      ? `/admin/siswa/tambah?kelas=${encodeURIComponent(kelasSelectedObj.namaKelas)}`
+                      : "/admin/siswa/tambah"
+                  }
+                  className="px-4 py-2 rounded-lg bg-[#5B1F4B] text-white text-sm font-medium hover:bg-[#D95A91] hover:text-[#5B1F4B] transition"
+                >
+                  + Tambah Siswa
+                </Link>
+              </div>
+            </div>
+
+            {/* Filter Tingkat (10-12) & Jurusan */}
+            <div className="px-6 py-3.5 border-b border-[#F0DDE8] bg-[#FFF9FC] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { key: "semua", label: "Semua (10–12)" },
+                  { key: "X", label: "Kelas 10 (X)" },
+                  { key: "XI", label: "Kelas 11 (XI)" },
+                  { key: "XII", label: "Kelas 12 (XII)" },
+                ].map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => {
+                      setKelasTingkatFilter(t.key);
+                    }}
+                    className={`px-3 py-1 rounded-full text-xs font-semibold border transition ${
+                      kelasTingkatFilter === t.key
+                        ? "bg-[#5B1F4B] text-white border-[#5B1F4B]"
+                        : "bg-white text-[#8A7182] border-[#E8D5E1] hover:border-[#D95A91] hover:text-[#5B1F4B]"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {daftarJurusanKelas.length > 0 && (
+                <select
+                  value={kelasJurusanFilter}
+                  onChange={(e) => {
+                    setKelasJurusanFilter(e.target.value);
+                  }}
+                  aria-label="Filter jurusan kelas"
+                  className="px-3 py-1.5 rounded-lg border border-[#E8D5E1] bg-white text-xs font-medium text-[#5B1F4B] focus:outline-none focus:ring-2 focus:ring-[#D95A91]"
+                >
+                  <option value="semua">Semua Jurusan</option>
+                  {daftarJurusanKelas.map((j) => (
+                    <option key={j} value={j}>{j}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {isLoading || isLoadingKelas ? (
               <SkeletonTable />
-            ) : kelasListTampil.length === 0 ? (
-              <Placeholder text={cariTeks ? `Tidak ada kelas yang cocok dengan "${cariTeks}".` : 'Belum ada kelas. Klik "+ Tambah Kelas" untuk mulai.'} />
             ) : (
-              <div className="w-full overflow-x-auto"><table className="w-full min-w-[720px] text-sm">
-                <thead>
-                  <tr className="text-left text-[#B99EAF] border-b border-[#F0DDE8]">
-                    <th className="px-6 py-3 font-medium">Nama Kelas</th>
-                    <th className="px-6 py-3 font-medium">Tingkat</th>
-                    <th className="px-6 py-3 font-medium">Jurusan</th>
-                    <th className="px-6 py-3 font-medium">Wali Kelas</th>
-                    <th className="px-6 py-3 font-medium">Jumlah Siswa</th>
-                    <th className="px-6 py-3 font-medium text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {kelasListTampil.map((k) => {
-                    const namaWali =
-                      typeof k.waliKelas === "object" && k.waliKelas !== null
-                        ? (k.waliKelas as WaliKelasPopulated).nama
-                        : "-";
-                    return (
-                      <tr key={k._id} className="border-b border-[#F8EDF3] last:border-0 hover:bg-[#FFF9FC] transition">
-                        <td className="px-6 py-3.5 text-[#4C3447] font-medium">{k.namaKelas}</td>
-                        <td className="px-6 py-3.5 text-[#8A7182]">{k.tingkat}</td>
-                        <td className="px-6 py-3.5 text-[#8A7182]">{k.jurusan}</td>
-                        <td className="px-6 py-3.5 text-[#8A7182]">{namaWali}</td>
-                        <td className="px-6 py-3.5 text-[#8A7182]">{jumlahSiswaDiKelas(k.namaKelas)} siswa</td>
-                        <td className="px-6 py-3.5 text-right">
-                          <div className="flex items-center justify-end gap-3">
-                            <button onClick={() => bukaEditKelas(k)} className="text-xs font-medium text-[#5B1F4B] hover:text-[#D95A91]">
-                              Edit
-                            </button>
-                            <button onClick={() => setKelasDihapus(k)} className="text-xs font-medium text-red-600 hover:text-red-700">
-                              Hapus
-                            </button>
+              <div className="grid grid-cols-1 lg:grid-cols-[330px_minmax(0,1fr)] min-h-[460px]">
+                {/* Kolom Kiri: Pilih Kelas (10-12) - Setiap kelas terpisah */}
+                <div className="border-b lg:border-b-0 lg:border-r border-[#F0DDE8] bg-[#FCF7FA] flex flex-col">
+                  <div className="px-4 py-3 border-b border-[#F0DDE8] flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#5B1F4B]">
+                      Pilih Kelas (10 – 12)
+                    </span>
+                    <span className="text-[11px] font-semibold text-[#8A7182]">
+                      {kelasListTampil.length} kelas
+                    </span>
+                  </div>
+
+                  <div className="p-3 space-y-4 max-h-[560px] overflow-y-auto">
+                    {kelasListTampil.length === 0 && extraKelasNames.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-[#E8D5E1] bg-white px-4 py-6 text-center text-xs text-[#8A7182]">
+                        {kelasList.length === 0
+                          ? 'Belum ada kelas. Klik "+ Tambah Kelas" untuk pilih kelas sekolah sekaligus.'
+                          : "Tidak ada kelas yang cocok dengan filter."}
+                      </div>
+                    ) : (
+                      <>
+                        {(["X", "XI", "XII"] as const).map((tingkat) => {
+                          const kelasTingkat = kelasListTampil.filter((k) => k.tingkat === tingkat);
+                          if (kelasTingkat.length === 0) return null;
+                          const labelTingkat =
+                            tingkat === "X"
+                              ? "Kelas 10 (X)"
+                              : tingkat === "XI"
+                              ? "Kelas 11 (XI)"
+                              : "Kelas 12 (XII)";
+
+                          return (
+                            <div key={tingkat}>
+                              <div className="px-2 mb-1.5 flex items-center justify-between">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-[#96527B]">
+                                  {labelTingkat}
+                                </span>
+                                <span className="text-[11px] text-[#B99EAF] font-medium">
+                                  {kelasTingkat.length} kelas
+                                </span>
+                              </div>
+                              <div className="space-y-1.5">
+                                {kelasTingkat.map((k) => {
+                                  const aktif = activeKelasNama === k.namaKelas;
+                                  const jml = jumlahSiswaDiKelas(k.namaKelas);
+                                  const namaWali =
+                                    typeof k.waliKelas === "object" && k.waliKelas !== null
+                                      ? (k.waliKelas as WaliKelasPopulated).nama
+                                      : "";
+
+                                  return (
+                                    <button
+                                      key={k._id}
+                                      type="button"
+                                      onClick={() => setSelectedKelasNama(k.namaKelas)}
+                                      className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition ${
+                                        aktif
+                                          ? "bg-[#5B1F4B] text-white border-[#5B1F4B] shadow-sm"
+                                          : "bg-white text-[#4C3447] border-[#F0DDE8] hover:border-[#D95A91] hover:bg-[#FFF9FC]"
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="font-semibold text-sm truncate">{k.namaKelas}</span>
+                                        <span
+                                          className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                            aktif
+                                              ? "bg-white/20 text-white"
+                                              : "bg-[#F9E6F0] text-[#702653]"
+                                          }`}
+                                        >
+                                          {jml} siswa
+                                        </span>
+                                      </div>
+                                      <p
+                                        className={`mt-0.5 text-[11px] truncate ${
+                                          aktif ? "text-white/80" : "text-[#8A7182]"
+                                        }`}
+                                      >
+                                        {k.jurusan}
+                                        {namaWali ? ` · Wali: ${namaWali}` : " · Wali belum diatur"}
+                                      </p>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {extraKelasNames.length > 0 && (
+                          <div>
+                            <div className="px-2 mb-1.5 flex items-center justify-between">
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-[#96527B]">
+                                Kelas Lain / Belum Terdaftar
+                              </span>
+                            </div>
+                            <div className="space-y-1.5">
+                              {extraKelasNames.map((kName) => {
+                                const aktif = activeKelasNama === kName;
+                                const jml = daftarSiswaTampil.filter((s) =>
+                                  kName === "Tanpa Kelas" ? !s.kelas : s.kelas === kName
+                                ).length;
+                                return (
+                                  <button
+                                    key={kName}
+                                    type="button"
+                                    onClick={() => setSelectedKelasNama(kName)}
+                                    className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition ${
+                                      aktif
+                                        ? "bg-[#5B1F4B] text-white border-[#5B1F4B] shadow-sm"
+                                        : "bg-white text-[#4C3447] border-[#F0DDE8] hover:border-[#D95A91] hover:bg-[#FFF9FC]"
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-semibold text-sm truncate">{kName}</span>
+                                      <span
+                                        className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                          aktif
+                                            ? "bg-white/20 text-white"
+                                            : "bg-[#F9E6F0] text-[#702653]"
+                                        }`}
+                                      >
+                                        {jml} siswa
+                                      </span>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table></div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Kolom Kanan: Info Kelas Terpilih & Daftar Nama Siswa Khusus Kelas Itu */}
+                <div className="min-w-0 flex flex-col">
+                  {kelasSelectedObj ? (
+                    <div className="px-6 py-4 border-b border-[#F0DDE8] bg-[#FFFDFD] flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-base font-bold text-[#5B1F4B]">{kelasSelectedObj.namaKelas}</h3>
+                          <span className="px-2 py-0.5 rounded-full bg-[#FBEAF2] text-[#702653] text-[11px] font-bold">
+                            Tingkat {kelasSelectedObj.tingkat} &middot; {kelasSelectedObj.jurusan}
+                          </span>
+                          {kelasSelectedObj.tahunAjaran && (
+                            <span className="text-xs text-[#8A7182]">TA {kelasSelectedObj.tahunAjaran}</span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[#8A7182] mt-1">
+                          Wali Kelas:{" "}
+                          <strong className="text-[#4C3447]">
+                            {typeof kelasSelectedObj.waliKelas === "object" && kelasSelectedObj.waliKelas !== null
+                              ? (kelasSelectedObj.waliKelas as WaliKelasPopulated).nama
+                              : "Belum ditentukan"}
+                          </strong>
+                          {" · "}
+                          Siswa:{" "}
+                          <strong className="text-[#4C3447]">
+                            {siswaKelasTerpilih.length}
+                            {kelasSelectedObj.kapasitas ? ` / ${kelasSelectedObj.kapasitas}` : ""} siswa
+                          </strong>
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => bukaEditKelas(kelasSelectedObj)}
+                          className="px-3 py-1.5 rounded-lg border border-[#E8D5E1] text-xs font-semibold text-[#5B1F4B] hover:bg-[#FFF0F6] transition"
+                        >
+                          Edit Kelas
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setKelasDihapus(kelasSelectedObj)}
+                          className="px-3 py-1.5 rounded-lg border border-red-200 text-xs font-semibold text-red-600 hover:bg-red-50 transition"
+                        >
+                          Hapus Kelas
+                        </button>
+                      </div>
+                    </div>
+                  ) : activeKelasNama ? (
+                    <div className="px-6 py-4 border-b border-[#F0DDE8] bg-[#FFFDFD] flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-base font-bold text-[#5B1F4B]">
+                          Kelas {activeKelasNama}
+                        </h3>
+                        <p className="text-xs text-[#8A7182] mt-0.5">
+                          Menampilkan {siswaKelasTerpilih.length} siswa di {activeKelasNama}.
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="px-6 py-4 border-b border-[#F0DDE8] bg-[#FFFDFD]">
+                      <h3 className="text-base font-bold text-[#5B1F4B]">Pilih Kelas Terlebih Dahulu</h3>
+                      <p className="text-xs text-[#8A7182] mt-0.5">
+                        Tambahkan atau pilih kelas untuk melihat daftar nama siswa per kelas.
+                      </p>
+                    </div>
+                  )}
+
+                  {siswaKelasTerpilih.length === 0 ? (
+                    <div className="px-6 py-14 text-center">
+                      <p className="text-sm text-[#8A7182]">
+                        {cariTeks
+                          ? `Tidak ada siswa yang cocok dengan "${cariTeks}".`
+                          : kelasSelectedObj
+                          ? `Belum ada siswa di kelas ${kelasSelectedObj.namaKelas}.`
+                          : "Belum ada siswa pada filter ini."}
+                      </p>
+                      <Link
+                        href={
+                          kelasSelectedObj
+                            ? `/admin/siswa/tambah?kelas=${encodeURIComponent(kelasSelectedObj.namaKelas)}`
+                            : "/admin/siswa/tambah"
+                        }
+                        className="inline-block mt-3 px-4 py-2 rounded-lg bg-[#5B1F4B] text-white text-xs font-semibold hover:bg-[#D95A91] hover:text-[#5B1F4B] transition"
+                      >
+                        {kelasSelectedObj
+                          ? `+ Tambah Siswa ke ${kelasSelectedObj.namaKelas}`
+                          : "+ Tambah Siswa"}
+                      </Link>
+                    </div>
+                  ) : (
+                    <div className="w-full overflow-x-auto">
+                      <table className="w-full min-w-[640px] text-sm">
+                        <thead>
+                          <tr className="text-left text-[#B99EAF] border-b border-[#F0DDE8]">
+                            <th className="px-6 py-3 font-medium">No</th>
+                            <th className="px-6 py-3 font-medium">Nama Siswa</th>
+                            <th className="px-6 py-3 font-medium">NIS</th>
+                            <th className="px-6 py-3 font-medium">NISN (Login)</th>
+                            <th className="px-6 py-3 font-medium">Kelas</th>
+                            <th className="px-6 py-3 font-medium">Jurusan</th>
+                            <th className="px-6 py-3 font-medium text-right">Aksi</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {siswaKelasTerpilih.map((u, idx) => (
+                            <tr key={u._id} className="border-b border-[#F8EDF3] last:border-0 hover:bg-[#FFF9FC] transition">
+                              <td className="px-6 py-3.5 text-[#B99EAF] tabular-nums">{idx + 1}</td>
+                              <td className="px-6 py-3.5 text-[#4C3447] font-medium">{u.nama}</td>
+                              <td className="px-6 py-3.5 text-[#8A7182]">{u.nis || "-"}</td>
+                              <td className="px-6 py-3.5 text-[#8A7182]">{u.nisn || "-"}</td>
+                              <td className="px-6 py-3.5 text-[#8A7182]">{u.kelas || "-"}</td>
+                              <td className="px-6 py-3.5 text-[#8A7182]">{u.jurusan || "-"}</td>
+                              <td className="px-6 py-3.5 text-right">
+                                <div className="flex items-center justify-end gap-3">
+                                  <button onClick={() => bukaEditUser(u)} className="text-xs font-medium text-[#5B1F4B] hover:text-[#D95A91]">
+                                    Edit
+                                  </button>
+                                  <button onClick={() => setUserDihapus(u)} className="text-xs font-medium text-red-600 hover:text-red-700">
+                                    Hapus
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
-          </SectionCard>
+          </div>
         )}
 
         {/* ===== PENGUMUMAN ===== */}
@@ -1669,9 +2089,170 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {/* ===== USER (admin/kepsek/kurikulum) ===== */}
+        {/* ===== USER (admin/kepsek/kurikulum + Permintaan Reset Password) ===== */}
         {activeNav === "user" && (
-          <div className="bg-white rounded-2xl border border-[#F0DDE8] overflow-hidden shadow-[0_8px_30px_rgba(91,31,75,0.05)]">
+          <div className="space-y-6">
+            <div className="bg-white rounded-2xl border border-[#F0DDE8] overflow-hidden shadow-[0_8px_30px_rgba(91,31,75,0.05)]">
+              <div className="px-6 py-5 border-b border-[#F0DDE8] flex items-center justify-between flex-wrap gap-2">
+                <div className="flex items-center gap-2.5">
+                  <h2 className="font-semibold text-[#5B1F4B]">Permintaan Reset Password</h2>
+                  {pendingResetCount > 0 && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">
+                      {pendingResetCount} Menunggu
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={muatUlangResetRequests}
+                  className="px-3 py-1.5 rounded-lg border border-[#E8D5E1] text-xs font-semibold text-[#5B1F4B] hover:bg-[#FFF0F6] transition"
+                >
+                  Muat Ulang
+                </button>
+              </div>
+
+              {resetActionError && (
+                <div className="mx-6 mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700">
+                  {resetActionError}
+                </div>
+              )}
+
+              {approvedResetResult && (
+                <div className="mx-6 mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 flex items-center justify-between gap-3 flex-wrap dark:border-emerald-900/60 dark:bg-emerald-950/40">
+                  <div className="text-xs text-emerald-900 dark:text-emerald-200 space-y-1">
+                    <p className="font-bold">
+                      Password untuk {approvedResetResult.nama} ({approvedResetResult.identifier}) berhasil direset!
+                    </p>
+                    <p>
+                      Password sementara / baru:{" "}
+                      <code className="px-2 py-0.5 rounded bg-white border border-emerald-300 font-extrabold text-emerald-800 select-all">
+                        {approvedResetResult.tempPassword}
+                      </code>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(approvedResetResult.tempPassword);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 transition cursor-pointer"
+                    >
+                      Salin Password
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setApprovedResetResult(null)}
+                      className="px-2.5 py-1.5 rounded-lg border border-emerald-300 text-emerald-800 text-xs font-semibold cursor-pointer"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {isLoadingReset ? (
+                <SkeletonTable />
+              ) : resetRequests.length === 0 ? (
+                <Placeholder text="Belum ada permintaan reset password dari pengguna." />
+              ) : (
+                <div className="divide-y divide-[#F8EDF3]">
+                  {resetRequests.map((reqItem) => {
+                    const u = reqItem.user;
+                    const isPending = reqItem.status === "pending";
+                    return (
+                      <div
+                        key={reqItem._id}
+                        className="px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-[#FFF9FC] transition"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="font-bold text-sm text-[#5B1F4B]">
+                              {u?.nama || "Akun tidak ditemukan"}
+                            </p>
+                            {u?.role && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#FCEAF2] text-[#8B3569] text-[11px] font-bold">
+                                {ROLE_LABEL[u.role] || u.role}
+                              </span>
+                            )}
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                isPending
+                                  ? "bg-amber-50 text-amber-700 border border-amber-200"
+                                  : reqItem.status === "approved"
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                  : "bg-gray-100 text-gray-600"
+                              }`}
+                            >
+                              {isPending
+                                ? "Menunggu"
+                                : reqItem.status === "approved"
+                                ? "Sudah Direset"
+                                : "Ditolak"}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#8A7182] mt-1">
+                            Identitas: <strong className="text-[#4C3447]">{reqItem.identifier}</strong>
+                            {u?.kelas ? ` · Kelas ${u.kelas}` : ""}
+                            {reqItem.createdAt ? ` · Diajukan ${waktuRelatif(reqItem.createdAt)}` : ""}
+                          </p>
+                          {reqItem.catatan && (
+                            <p className="text-xs text-[#70415F] mt-1">
+                              Keterangan: &ldquo;{reqItem.catatan}&rdquo;
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 flex-wrap shrink-0">
+                          {isPending ? (
+                            <>
+                              <input
+                                type="text"
+                                placeholder="Password baru (kosong = otomatis)"
+                                value={resetCustomPw[reqItem._id] || ""}
+                                onChange={(e) =>
+                                  setResetCustomPw((prev) => ({
+                                    ...prev,
+                                    [reqItem._id]: e.target.value,
+                                  }))
+                                }
+                                className="w-56 px-3 py-1.5 rounded-lg border border-[#E8D5E1] text-xs text-[#4C3447] focus:outline-none focus:ring-2 focus:ring-[#D95A91]"
+                              />
+                              <button
+                                type="button"
+                                disabled={processingResetId === reqItem._id}
+                                onClick={() => prosesResetRequest(reqItem, "approve")}
+                                className="px-3.5 py-1.5 rounded-lg bg-[#5B1F4B] text-white text-xs font-semibold hover:bg-[#3B1333] transition disabled:opacity-50 cursor-pointer"
+                              >
+                                {processingResetId === reqItem._id ? "..." : "Reset Password"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={processingResetId === reqItem._id}
+                                onClick={() => prosesResetRequest(reqItem, "reject")}
+                                className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 text-xs font-semibold hover:bg-red-50 transition disabled:opacity-50 cursor-pointer"
+                              >
+                                Tolak
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => hapusResetRequest(reqItem._id)}
+                              className="text-xs font-medium text-[#8A7182] hover:text-red-600 cursor-pointer"
+                            >
+                              Hapus Riwayat
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white rounded-2xl border border-[#F0DDE8] overflow-hidden shadow-[0_8px_30px_rgba(91,31,75,0.05)]">
             <div className="px-6 py-5 border-b border-[#F0DDE8] flex items-center justify-between flex-wrap gap-2">
               <h2 className="font-semibold text-[#5B1F4B]">Kelola User Lain</h2>
               <button
@@ -1741,6 +2322,7 @@ export default function AdminDashboard() {
                 </tbody>
               </table></div>
             )}
+            </div>
           </div>
         )}
 
@@ -1748,69 +2330,188 @@ export default function AdminDashboard() {
         {activeNav === "mapel" && (
           <div className="bg-white rounded-2xl border border-[#F0DDE8] overflow-hidden shadow-[0_8px_30px_rgba(91,31,75,0.05)]">
             <div className="px-6 py-5 border-b border-[#F0DDE8] flex items-center justify-between flex-wrap gap-2">
-              <h2 className="font-semibold text-[#5B1F4B]">Kelola Mata Pelajaran</h2>
+              <div>
+                <h2 className="font-semibold text-[#5B1F4B]">Kelola Mata Pelajaran ({mapelList.length})</h2>
+                <p className="text-xs text-[#8A7182] mt-0.5">
+                  Pilih mata pelajaran umum maupun kejuruan sesuai jurusan masing-masing.
+                </p>
+              </div>
               <button
                 onClick={bukaTambahMapel}
                 className="px-4 py-2 rounded-lg bg-[#5B1F4B] text-white text-sm font-medium hover:bg-[#D95A91] hover:text-[#5B1F4B] transition"
               >
-                + Tambah Mata Pelajaran
+                + Pilih Mata Pelajaran
               </button>
             </div>
+
+            {!isLoadingMapel && mapelList.length > 0 && (
+              <div className="px-6 py-3.5 border-b border-[#F0DDE8] bg-[#FFF9FC] flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { key: "semua", label: "Semua" },
+                    { key: "Umum", label: "Umum" },
+                    ...daftarJurusanMapel.map((j) => ({ key: j, label: j })),
+                  ].map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setMapelJurusanFilter(tab.key)}
+                      className={`px-3 py-1 rounded-full text-xs font-semibold border transition ${
+                        mapelJurusanFilter === tab.key
+                          ? "bg-[#5B1F4B] text-white border-[#5B1F4B]"
+                          : "bg-white text-[#8A7182] border-[#E8D5E1] hover:border-[#D95A91] hover:text-[#5B1F4B]"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {mapelListTampil.length > 0 && (
+                  <select
+                    value={expandedMapelId && mapelListTampil.some((m) => m._id === expandedMapelId) ? expandedMapelId : ""}
+                    onChange={(e) => setExpandedMapelId(e.target.value || null)}
+                    aria-label="Pilih mata pelajaran untuk lihat guru dan kelas"
+                    className="px-3 py-1.5 rounded-lg border border-[#E8D5E1] bg-white text-xs font-medium text-[#5B1F4B] focus:outline-none focus:ring-2 focus:ring-[#D95A91] max-w-xs"
+                  >
+                    <option value="">-- Pilih Mata Pelajaran (Dropdown) --</option>
+                    {mapelListTampil.map((m) => (
+                      <option key={m._id} value={m._id}>
+                        {m.nama} ({m.jurusan || "Umum"})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
 
             {isLoadingMapel ? (
               <SkeletonTable />
             ) : mapelListTampil.length === 0 ? (
-              <Placeholder text={cariTeks ? `Tidak ada mata pelajaran yang cocok dengan "${cariTeks}".` : 'Belum ada mata pelajaran. Klik "+ Tambah Mata Pelajaran" untuk mulai.'} />
+              <Placeholder
+                text={
+                  cariTeks || mapelJurusanFilter !== "semua"
+                    ? "Tidak ada mata pelajaran yang cocok dengan filter."
+                    : 'Belum ada mata pelajaran. Klik "+ Pilih Mata Pelajaran" untuk memilih dari daftar.'
+                }
+              />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[720px] text-sm">
-                  <thead>
-                    <tr className="text-left text-[#B99EAF] border-b border-[#F0DDE8]">
-                      <th className="px-6 py-3 font-medium">Kode</th>
-                      <th className="px-6 py-3 font-medium">Mata Pelajaran</th>
-                      <th className="px-6 py-3 font-medium">Kelompok</th>
-                      <th className="px-6 py-3 font-medium">Jurusan</th>
-                      <th className="px-6 py-3 font-medium">KKM</th>
-                      <th className="px-6 py-3 font-medium">Guru Pengampu</th>
-                      <th className="px-6 py-3 font-medium text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {mapelListTampil.map((m) => {
-                      const pengampu = guruPengampu(m.nama);
-                      return (
-                        <tr key={m._id} className="border-b border-[#F8EDF3] last:border-0 hover:bg-[#FFF9FC] transition">
-                          <td className="px-6 py-3.5 text-[#8A7182]">{m.kode || "-"}</td>
-                          <td className="px-6 py-3.5 text-[#4C3447] font-medium">{m.nama}</td>
-                          <td className="px-6 py-3.5">
+              <div className="divide-y divide-[#F0DDE8]">
+                {mapelListTampil.map((m) => {
+                  const isOpen = expandedMapelId === m._id;
+                  const pengampuUser = guruPengampu(m.nama);
+                  const pengajarMaster = m.pengajar || [];
+                  const ringkasanPengajar =
+                    pengajarMaster.length > 0
+                      ? pengajarMaster
+                          .map((p) => {
+                            const gNama =
+                              typeof p.guru === "object" && p.guru !== null
+                                ? p.guru.nama
+                                : daftarGuru.find((g) => g._id === String(p.guru))?.nama || "Guru";
+                            const jmlKls = Array.isArray(p.kelas) ? p.kelas.length : 0;
+                            return jmlKls > 0 ? `${gNama} (${jmlKls} kelas)` : gNama;
+                          })
+                          .join(", ")
+                      : pengampuUser.length > 0
+                      ? pengampuUser.map((g) => g.nama).join(", ")
+                      : "Belum ada guru & kelas";
+
+                  return (
+                    <div key={m._id} className="transition">
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setExpandedMapelId(isOpen ? null : m._id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setExpandedMapelId(isOpen ? null : m._id);
+                          }
+                        }}
+                        className={`px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 cursor-pointer transition ${
+                          isOpen ? "bg-[#FFF6FA]" : "hover:bg-[#FFF9FC]"
+                        }`}
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <svg
+                              viewBox="0 0 24 24"
+                              className={`w-4 h-4 text-[#8B3569] shrink-0 transition-transform ${
+                                isOpen ? "rotate-180" : ""
+                              }`}
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.2"
+                            >
+                              <path d="m6 9 6 6 6-6" />
+                            </svg>
+                            <span className="font-bold text-sm text-[#4C3447]">{m.nama}</span>
+                            {m.kode && (
+                              <span className="px-2 py-0.5 rounded-md bg-[#F9E6F0] text-[#702653] text-[11px] font-bold">
+                                {m.kode}
+                              </span>
+                            )}
                             <span
-                              className={`px-2.5 py-1 rounded-full text-xs font-medium ${
-                                m.kelompok === "Kejuruan" ? "bg-[#FCEAF2] text-[#A83E75]" : "bg-[#FBF7FA] text-[#8A7182]"
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                                m.kelompok === "Kejuruan"
+                                  ? "bg-[#FCEAF2] text-[#A83E75]"
+                                  : "bg-[#FBF7FA] text-[#8A7182] border border-[#F0DDE8]"
                               }`}
                             >
-                              {m.kelompok}
+                              {m.jurusan ? `${m.kelompok} · ${m.jurusan}` : "Umum (Semua Jurusan)"}
                             </span>
-                          </td>
-                          <td className="px-6 py-3.5 text-[#8A7182]">{m.jurusan || "Semua"}</td>
-                          <td className="px-6 py-3.5 text-[#5B1F4B] font-semibold">{typeof m.kkm === "number" ? m.kkm : 75}</td>
-                          <td className="px-6 py-3.5 text-[#8A7182]">
-                            {pengampu.length === 0 ? "-" : pengampu.map((g) => g.nama).join(", ")}
-                          </td>
-                          <td className="px-6 py-3.5 text-right">
-                            <div className="flex items-center justify-end gap-3">
-                              <button onClick={() => bukaEditMapel(m)} className="text-xs font-medium text-[#5B1F4B] hover:text-[#D95A91]">
-                                Edit
-                              </button>
-                              <button onClick={() => setMapelDihapus(m)} className="text-xs font-medium text-red-600 hover:text-red-700">
-                                Hapus
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                            <span className="text-xs font-semibold text-[#5B1F4B]">
+                              KKM {typeof m.kkm === "number" ? m.kkm : 75}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#8A7182] pl-6">
+                            Guru &amp; Kelas: <strong className="text-[#5B1F4B] font-medium">{ringkasanPengajar}</strong>
+                          </p>
+                        </div>
+
+                        <div
+                          className="flex items-center gap-3 shrink-0 pl-6 lg:pl-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setExpandedMapelId(isOpen ? null : m._id)}
+                            className="px-3 py-1.5 rounded-lg border border-[#E8D5E1] bg-white text-xs font-semibold text-[#5B1F4B] hover:bg-[#FFF0F6] transition"
+                          >
+                            {isOpen ? "Tutup" : "Atur Guru & Kelas"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => bukaEditMapel(m)}
+                            className="text-xs font-medium text-[#5B1F4B] hover:text-[#D95A91]"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMapelDihapus(m)}
+                            className="text-xs font-medium text-red-600 hover:text-red-700"
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      </div>
+
+                      {isOpen && (
+                        <MapelPengajarDropdown
+                          mapel={m}
+                          daftarGuru={daftarGuru}
+                          daftarKelas={kelasList}
+                          onUpdated={() => {
+                            muatUlangMapel();
+                            muatUlangUser();
+                          }}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1996,7 +2697,34 @@ export default function AdminDashboard() {
                     <input required value={formEdit.nisn} onChange={(e) => setFormEdit({ ...formEdit, nisn: e.target.value })} className={INPUT_EDIT} />
                   </Field>
                   <Field label="Kelas">
-                    <input required value={formEdit.kelas} onChange={(e) => setFormEdit({ ...formEdit, kelas: e.target.value })} placeholder="Contoh: X PPLG 1" className={INPUT_EDIT} />
+                    {kelasList.length > 0 ? (
+                      <select
+                        required
+                        value={formEdit.kelas}
+                        onChange={(e) => {
+                          const dipilih = e.target.value;
+                          const info = kelasList.find((k) => k.namaKelas === dipilih);
+                          setFormEdit({
+                            ...formEdit,
+                            kelas: dipilih,
+                            jurusan: info ? info.jurusan : formEdit.jurusan,
+                          });
+                        }}
+                        className={INPUT_EDIT}
+                      >
+                        <option value="">Pilih kelas</option>
+                        {formEdit.kelas && !kelasList.some((k) => k.namaKelas === formEdit.kelas) && (
+                          <option value={formEdit.kelas}>{formEdit.kelas}</option>
+                        )}
+                        {kelasList.map((k) => (
+                          <option key={k._id} value={k.namaKelas}>
+                            {k.namaKelas}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input required value={formEdit.kelas} onChange={(e) => setFormEdit({ ...formEdit, kelas: e.target.value })} placeholder="Contoh: X PPLG 1" className={INPUT_EDIT} />
+                    )}
                   </Field>
                   <Field label="Jurusan">
                     <input required value={formEdit.jurusan} onChange={(e) => setFormEdit({ ...formEdit, jurusan: e.target.value })} className={INPUT_EDIT} />
@@ -2020,6 +2748,7 @@ export default function AdminDashboard() {
                       value={formEdit.mataPelajaran || ""}
                       onChange={(v) => setFormEdit({ ...formEdit, mataPelajaran: v })}
                       daftar={mapelList.map((m) => m.nama)}
+                      items={mapelList}
                     />
                   </Field>
                 </>
@@ -2258,13 +2987,25 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* Modal Tambah / Edit Mata Pelajaran */}
+      {/* Modal Pilih Mata Pelajaran (Umum & Per Jurusan) */}
+      {showPilihMapel && (
+        <MapelPilihTambahModal
+          existingMapel={mapelList}
+          onClose={() => setShowPilihMapel(false)}
+          onSuccess={() => {
+            setShowPilihMapel(false);
+            muatUlangMapel();
+          }}
+        />
+      )}
+
+      {/* Modal Edit Mata Pelajaran (Kode & KKM; Nama/Kelompok/Jurusan terkunci) */}
       {showFormMapel && (
         <div className="fixed inset-0 bg-[#32112B]/45 flex items-center justify-center px-4 z-50">
           <div className="bg-white rounded-2xl w-full max-w-md p-6">
             <div className="flex items-center justify-between mb-5">
               <h3 className="font-semibold text-[#5B1F4B] text-lg">
-                {mapelEditId ? "Edit Mata Pelajaran" : "Tambah Mata Pelajaran"}
+                Edit Mata Pelajaran
               </h3>
               <button onClick={() => setShowFormMapel(false)} className="text-[#B99EAF] hover:text-[#8A7182] text-xl leading-none">
                 &times;
@@ -2280,42 +3021,32 @@ export default function AdminDashboard() {
             <form onSubmit={handleSimpanMapel} className="space-y-4">
               <Field label="Nama Mata Pelajaran">
                 <input
-                  required
-                  disabled={!!mapelEditId}
+                  disabled
                   value={formMapel.nama}
-                  onChange={(e) => setFormMapel({ ...formMapel, nama: e.target.value })}
-                  placeholder="Contoh: Matematika"
-                  className={INPUT_EDIT + (mapelEditId ? " bg-[#FBF7FA] text-[#B99EAF]" : "")}
+                  className={INPUT_EDIT + " bg-[#FBF7FA] text-[#B99EAF]"}
                 />
-                {mapelEditId && (
-                  <p className="text-[11px] text-[#B99EAF] mt-1">
-                    Nama tidak bisa diubah, supaya data guru, materi, tugas, dan kuis tetap nyambung. Kalau salah nama, hapus lalu buat baru.
-                  </p>
-                )}
               </Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Kelompok">
+                  <input
+                    disabled
+                    value={formMapel.kelompok}
+                    className={INPUT_EDIT + " bg-[#FBF7FA] text-[#B99EAF]"}
+                  />
+                </Field>
+                <Field label="Jurusan">
+                  <input
+                    disabled
+                    value={formMapel.jurusan || "Semua (Umum)"}
+                    className={INPUT_EDIT + " bg-[#FBF7FA] text-[#B99EAF]"}
+                  />
+                </Field>
+              </div>
               <Field label="Kode (opsional)">
                 <input
                   value={formMapel.kode}
                   onChange={(e) => setFormMapel({ ...formMapel, kode: e.target.value })}
                   placeholder="Contoh: MTK"
-                  className={INPUT_EDIT}
-                />
-              </Field>
-              <Field label="Kelompok">
-                <select
-                  value={formMapel.kelompok}
-                  onChange={(e) => setFormMapel({ ...formMapel, kelompok: e.target.value as "Umum" | "Kejuruan" })}
-                  className={INPUT_EDIT}
-                >
-                  <option value="Umum">Umum</option>
-                  <option value="Kejuruan">Kejuruan</option>
-                </select>
-              </Field>
-              <Field label="Jurusan (opsional)">
-                <input
-                  value={formMapel.jurusan}
-                  onChange={(e) => setFormMapel({ ...formMapel, jurusan: e.target.value })}
-                  placeholder="Contoh: PPLG. Kosongkan kalau untuk semua jurusan"
                   className={INPUT_EDIT}
                 />
               </Field>
