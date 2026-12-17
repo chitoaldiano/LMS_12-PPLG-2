@@ -400,13 +400,13 @@ export default function TambahKelasPage() {
         <div className="mb-5 flex items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => router.push("/admin")}
+            onClick={() => router.push("/admin#kelas-siswa")}
             className="inline-flex max-w-full items-center gap-2 rounded-lg text-sm font-medium text-[#8A6680] transition hover:text-[#702653]"
           >
             <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M19 12H5M11 18l-6-6 6-6" />
             </svg>
-            <span className="truncate">Kembali ke Dashboard</span>
+            <span className="truncate">Kembali ke Kelas &amp; Siswa</span>
           </button>
           <ThemeToggle />
         </div>

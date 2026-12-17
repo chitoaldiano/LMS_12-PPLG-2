@@ -1,11 +1,21 @@
 // app/api/users/import/route.ts
 // POST /api/users/import -> Import massal akun siswa atau guru dari file .xlsx / .csv
+// Mendukung otomatis:
+//   - Siswa: auto-create Kelas jika belum ada, auto-isi Jurusan dari Kelas, auto-isi NIS dari NISN.
+//   - Guru: auto-generate Email jika kosong, auto-normalisasi/create Mapel, dan auto-sync ke MataPelajaran.pengajar.
 
 import ExcelJS from "exceljs";
 import bcrypt from "bcryptjs";
 import connectDB from "@/lib/mongodb";
 import User from "@/models/User";
 import { requireSession } from "@/lib/auth";
+import {
+  generateUniqueGuruEmail,
+  parseKelasMengajarImport,
+  resolveMapelNames,
+  resolveOrCreateKelas,
+  syncGuruToMapelPengajar,
+} from "@/lib/syncRelasi";
 
 export const runtime = "nodejs";
 
@@ -33,6 +43,31 @@ function parseCsvLine(line: string, delimiter: string): string[] {
   return result;
 }
 
+function normalizeHeaderKey(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/\*+/g, "")
+    .replace(/\((wajib|opsional|otomatis)\)/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function readCellText(rawVal: unknown): string {
+  if (rawVal === null || rawVal === undefined) return "";
+  if (typeof rawVal === "object") {
+    if ("richText" in rawVal && Array.isArray((rawVal as { richText: Array<{ text: string }> }).richText)) {
+      return (rawVal as { richText: Array<{ text: string }> }).richText.map((t) => t.text).join("").trim();
+    }
+    if ("text" in rawVal) {
+      return String((rawVal as { text: unknown }).text ?? "").trim();
+    }
+    if ("result" in rawVal) {
+      return String((rawVal as { result: unknown }).result ?? "").trim();
+    }
+  }
+  return String(rawVal).trim();
+}
+
 async function extractRows(buffer: Buffer, filename: string): Promise<Record<string, string>[]> {
   const lower = filename.toLowerCase();
   if (lower.endsWith(".csv")) {
@@ -40,7 +75,7 @@ async function extractRows(buffer: Buffer, filename: string): Promise<Record<str
     const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
     if (lines.length < 2) return [];
     const delimiter = lines[0].includes(";") && !lines[0].includes(",") ? ";" : ",";
-    const headers = parseCsvLine(lines[0], delimiter).map((h) => h.toLowerCase().trim());
+    const headers = parseCsvLine(lines[0], delimiter).map(normalizeHeaderKey);
     const rows: Record<string, string>[] = [];
     for (let i = 1; i < lines.length; i++) {
       const vals = parseCsvLine(lines[i], delimiter);
@@ -63,18 +98,14 @@ async function extractRows(buffer: Buffer, filename: string): Promise<Record<str
     ws.eachRow((row, rowNumber) => {
       if (rowNumber === 1) {
         row.eachCell((cell, colNumber) => {
-          headers[colNumber] = String(cell.value ?? "").toLowerCase().trim();
+          headers[colNumber] = normalizeHeaderKey(readCellText(cell.value));
         });
       } else {
         const obj: Record<string, string> = {};
         let hasValue = false;
         headers.forEach((h, colNumber) => {
           if (!h) return;
-          const rawVal = row.getCell(colNumber).value;
-          const str =
-            rawVal && typeof rawVal === "object" && "text" in rawVal
-              ? String((rawVal as { text: string }).text || "").trim()
-              : String(rawVal ?? "").trim();
+          const str = readCellText(row.getCell(colNumber).value);
           if (str) hasValue = true;
           obj[h] = str;
         });
@@ -103,6 +134,10 @@ export async function POST(request: Request) {
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
     const roleRaw = String(formData.get("role") || "").trim().toLowerCase();
+    const autoCreateKelas = String(formData.get("autoCreateKelas") ?? "true") !== "false";
+    const autoGenerateEmail = String(formData.get("autoGenerateEmail") ?? "true") !== "false";
+    const autoAssignKelas = String(formData.get("autoAssignKelas") ?? "true") !== "false";
+    const defaultPasswordInput = String(formData.get("defaultPassword") || "").trim() || "123456";
 
     if (roleRaw !== "siswa" && roleRaw !== "guru") {
       return Response.json(
@@ -129,25 +164,31 @@ export async function POST(request: Request) {
 
     let inserted = 0;
     let skipped = 0;
+    let createdClasses = 0;
+    let generatedEmails = 0;
     const errors: string[] = [];
 
     for (let idx = 0; idx < rows.length; idx++) {
       const row = rows[idx];
       const barisKe = idx + 2;
-      const nama = pick(row, ["nama", "nama lengkap", "name"]);
-      const passwordRaw = pick(row, ["password", "sandi"]) || "123456";
+      const nama = pick(row, ["nama lengkap", "nama", "name"]).replace(/\s+/g, " ").trim();
+      const passwordRaw = pick(row, ["password", "sandi"]) || defaultPasswordInput;
 
       if (!nama) {
         skipped++;
         errors.push(`Baris ${barisKe}: Nama kosong`);
         continue;
       }
+      if (/^contoh:/i.test(nama)) {
+        skipped++;
+        continue;
+      }
 
       if (roleRaw === "siswa") {
         const nisn = pick(row, ["nisn"]);
         const nis = pick(row, ["nis"]) || nisn;
-        const kelas = pick(row, ["kelas"]);
-        const jurusan = pick(row, ["jurusan"]);
+        const kelasInput = pick(row, ["kelas"]);
+        let jurusan = pick(row, ["jurusan"]);
         const jenisKelaminRaw = pick(row, ["jenis kelamin", "jeniskelamin", "jk", "gender"]);
         const jenisKelamin =
           /^p/i.test(jenisKelaminRaw)
@@ -156,7 +197,7 @@ export async function POST(request: Request) {
             ? "Laki-laki"
             : "";
 
-        if (!nisn || !kelas) {
+        if (!nisn || !kelasInput) {
           skipped++;
           errors.push(`Baris ${barisKe} (${nama}): NISN dan Kelas wajib diisi`);
           continue;
@@ -169,6 +210,14 @@ export async function POST(request: Request) {
           continue;
         }
 
+        let kelasFinal = kelasInput;
+        const kelasObj = await resolveOrCreateKelas(kelasInput, jurusan, autoCreateKelas);
+        if (kelasObj) {
+          kelasFinal = kelasObj.namaKelas;
+          if (!jurusan) jurusan = kelasObj.jurusan;
+          if (kelasObj.created) createdClasses++;
+        }
+
         const salt = await bcrypt.genSalt(10);
         const passwordHash = await bcrypt.hash(passwordRaw, salt);
 
@@ -177,25 +226,51 @@ export async function POST(request: Request) {
           role: "siswa",
           nisn,
           nis,
-          kelas,
+          kelas: kelasFinal,
           jurusan,
           jenisKelamin,
-          noTelepon: pick(row, ["no telepon", "notelepon", "telepon", "hp"]),
+          noTelepon: pick(row, ["no. telepon", "no telepon", "notelepon", "telepon", "hp"]),
           alamat: pick(row, ["alamat"]),
           password: passwordHash,
           status: "Aktif",
         });
         inserted++;
       } else {
-        const email = pick(row, ["email", "email guru"]).toLowerCase();
+        let email = pick(row, ["email login", "email", "email guru"]).toLowerCase();
+        if (!email && autoGenerateEmail) {
+          email = await generateUniqueGuruEmail(nama);
+          generatedEmails++;
+        }
+
         const nip = pick(row, ["nip"]);
         const mapelRaw = pick(row, ["mata pelajaran", "matapelajaran", "mapel"]);
-        const mataPelajaran = mapelRaw
+        const mapelSplit = mapelRaw
           ? mapelRaw
               .split(/[;|,]/)
               .map((m) => m.trim())
               .filter(Boolean)
           : [];
+        const mataPelajaran = await resolveMapelNames(mapelSplit, true);
+
+        const kelasRaw = pick(row, ["kelas mengajar", "kelas", "kelasmengajar"]);
+        const parsedKelas = parseKelasMengajarImport(kelasRaw);
+        const kelasMengajar = parsedKelas.flatKelas;
+        const penugasanMapel = parsedKelas.perMapel
+          ? mataPelajaran.map((m) => {
+              const list = parsedKelas.perMapel!.get(m.toLowerCase());
+              return list
+                ? { mapel: m, kelas: list, auto: false }
+                : { mapel: m, auto: autoAssignKelas };
+            })
+          : undefined;
+
+        const jenisKelaminRaw = pick(row, ["jenis kelamin", "jeniskelamin", "jk", "gender"]);
+        const jenisKelamin =
+          /^p/i.test(jenisKelaminRaw)
+            ? "Perempuan"
+            : /^l/i.test(jenisKelaminRaw)
+            ? "Laki-laki"
+            : "";
 
         if (!email) {
           skipped++;
@@ -218,21 +293,40 @@ export async function POST(request: Request) {
           role: "guru",
           email,
           mataPelajaran,
-          noTelepon: pick(row, ["no telepon", "notelepon", "telepon", "hp"]),
+          jenisKelamin,
+          noTelepon: pick(row, ["no. telepon", "no telepon", "notelepon", "telepon", "hp"]),
           alamat: pick(row, ["alamat"]),
           password: passwordHash,
           status: "Aktif",
         };
         if (nip) doc.nip = nip;
 
-        await User.create(doc);
+        const createdGuru = await User.create(doc);
+
+        if (mataPelajaran.length > 0) {
+          await syncGuruToMapelPengajar(createdGuru._id, mataPelajaran, {
+            kelasMengajar,
+            penugasanMapel,
+            autoAssignMatchingKelas:
+              penugasanMapel === undefined && kelasMengajar === undefined
+                ? autoAssignKelas
+                : false,
+          });
+        }
         inserted++;
       }
     }
 
     return Response.json({
       success: true,
-      data: { total: rows.length, inserted, skipped, errors: errors.slice(0, 15) },
+      data: {
+        total: rows.length,
+        inserted,
+        skipped,
+        createdClasses,
+        generatedEmails,
+        errors: errors.slice(0, 15),
+      },
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Gagal mengimpor data pengguna";

@@ -2,17 +2,24 @@
 // Buat daftar user baru (siswa, guru, admin, kepsek, kurikulum)
 // Akses: POST /api/users/register
 //
-// PENTING: login per role beda-beda sekarang:
-//   admin     -> username
-//   siswa     -> nisn
-//   kepsek    -> nip
-//   guru      -> email
-//   kurikulum -> email
+// Mendukung mode otomatis maupun manual:
+//   - Guru: jika email/password kosong & autoGenerate aktif -> dibuatkan otomatis;
+//           otomatis menyinkronkan MataPelajaran.pengajar (+ kelas mengajar / wali kelas opsional).
+//   - Siswa: jika nis/password kosong -> nis ikut nisn & password otomatis;
+//           jurusan otomatis mengikuti kelas (dan bisa auto-create Kelas jika belum ada).
 
 import connectDB from "@/lib/mongodb";
 import User from "@/models/User";
+import Kelas from "@/models/Kelas";
 import bcrypt from "bcryptjs";
 import { requireSession } from "@/lib/auth";
+import { generateReadablePassword } from "@/lib/adminHelpers";
+import {
+  generateUniqueGuruEmail,
+  resolveMapelNames,
+  resolveOrCreateKelas,
+  syncGuruToMapelPengajar,
+} from "@/lib/syncRelasi";
 
 const LABEL_LOGIN: Record<string, string> = {
   admin: "Username",
@@ -47,13 +54,39 @@ export async function POST(request: Request) {
       alamat,
       status,
       foto,
+      autoGenerateEmail,
+      autoGeneratePassword,
+      autoCreateKelas,
+      autoAssignKelas,
+      kelasMengajar,
+      penugasanMapel,
+      waliKelasUntuk,
     } = body;
 
-    if (!nama || !password || !role) {
+    if (!nama || !role) {
       return Response.json(
-        { success: false, message: "Nama, password, dan role wajib diisi" },
+        { success: false, message: "Nama dan role wajib diisi" },
         { status: 400 }
       );
+    }
+
+    const namaTrim = String(nama).trim();
+    const passwordPlain =
+      String(password || "").trim() ||
+      (autoGeneratePassword || role === "guru" || role === "siswa"
+        ? generateReadablePassword(role === "guru" ? "GR" : "SW")
+        : "");
+
+    if (!passwordPlain) {
+      return Response.json(
+        { success: false, message: "Password wajib diisi" },
+        { status: 400 }
+      );
+    }
+
+    let emailFinal = typeof email === "string" ? email.trim().toLowerCase() : "";
+    if (role === "guru" && !emailFinal && autoGenerateEmail !== false) {
+      emailFinal = await generateUniqueGuruEmail(namaTrim);
     }
 
     // Tentukan field login mana yang wajib dicek, sesuai role
@@ -61,16 +94,16 @@ export async function POST(request: Request) {
     let dupValue = "";
     if (role === "admin") {
       dupField = "username";
-      dupValue = (username || "").toLowerCase();
+      dupValue = String(username || "").trim().toLowerCase();
     } else if (role === "siswa") {
       dupField = "nisn";
-      dupValue = nisn || "";
+      dupValue = String(nisn || "").trim();
     } else if (role === "kepsek") {
       dupField = "nip";
-      dupValue = nip || "";
+      dupValue = String(nip || "").trim();
     } else if (role === "guru" || role === "kurikulum") {
       dupField = "email";
-      dupValue = (email || "").toLowerCase();
+      dupValue = emailFinal;
     }
 
     if (!dupValue) {
@@ -88,44 +121,124 @@ export async function POST(request: Request) {
       );
     }
 
-    const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash(password, salt);
+    let kelasFinal = typeof kelas === "string" ? kelas.trim() : "";
+    let jurusanFinal = typeof jurusan === "string" ? jurusan.trim() : "";
+    let createdKelasName: string | null = null;
 
-    // Cuma masukin field login yang relevan biar nggak nyimpen string kosong
-    // (string kosong bisa bentrok sama unique index kalau ada user lain yang juga kosong)
-    const dataBaru: any = {
-      nama,
+    if (role === "siswa") {
+      if (!kelasFinal) {
+        return Response.json(
+          { success: false, message: "Kelas wajib diisi untuk siswa" },
+          { status: 400 }
+        );
+      }
+      const kelasObj = await resolveOrCreateKelas(
+        kelasFinal,
+        jurusanFinal,
+        autoCreateKelas !== false
+      );
+      if (kelasObj) {
+        kelasFinal = kelasObj.namaKelas;
+        if (!jurusanFinal) jurusanFinal = kelasObj.jurusan;
+        if (kelasObj.created) createdKelasName = kelasObj.namaKelas;
+      }
+    }
+
+    let mapelFinal: string[] | undefined = undefined;
+    if (role === "guru") {
+      const rawMapel: string[] = Array.isArray(mataPelajaran)
+        ? mataPelajaran.map((m: unknown) => String(m || "").trim()).filter(Boolean)
+        : typeof mataPelajaran === "string"
+        ? mataPelajaran.split(",").map((m) => m.trim()).filter(Boolean)
+        : [];
+      mapelFinal = await resolveMapelNames(rawMapel, true);
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const passwordHash = await bcrypt.hash(passwordPlain, salt);
+
+    const dataBaru: Record<string, unknown> = {
+      nama: namaTrim,
       password: passwordHash,
       role,
-      kelas,
-      jurusan,
-      mataPelajaran,
-      nis,
-      noTelepon,
-      jenisKelamin,
-      alamat,
-      status,
-      foto,
+      kelas: kelasFinal || undefined,
+      jurusan: jurusanFinal || undefined,
+      mataPelajaran: mapelFinal,
+      nis:
+        role === "siswa"
+          ? String(nis || "").trim() || String(nisn || "").trim()
+          : nis,
+      noTelepon: noTelepon ? String(noTelepon).trim() : undefined,
+      jenisKelamin: jenisKelamin || undefined,
+      alamat: alamat ? String(alamat).trim() : undefined,
+      status: status || "Aktif",
+      foto: foto || undefined,
     };
-    if (username) dataBaru.username = username.toLowerCase();
-    if (email) dataBaru.email = email.toLowerCase();
-    if (nisn) dataBaru.nisn = nisn;
-    if (nip) dataBaru.nip = nip;
+    if (username) dataBaru.username = String(username).trim().toLowerCase();
+    if (emailFinal) dataBaru.email = emailFinal;
+    if (nisn) dataBaru.nisn = String(nisn).trim();
+    if (nip) dataBaru.nip = String(nip).trim();
 
     const userBaru = await User.create(dataBaru);
 
-    const userTanpaPassword: any = userBaru.toObject();
+    // Sinkronkan guru -> MataPelajaran.pengajar & Wali Kelas jika dipilih
+    if (role === "guru") {
+      if (mapelFinal && mapelFinal.length > 0) {
+        const kelasExplicit = Array.isArray(kelasMengajar)
+          ? kelasMengajar.map((k: unknown) => String(k || "").trim()).filter(Boolean)
+          : undefined;
+
+        const penugasanArr = Array.isArray(penugasanMapel)
+          ? penugasanMapel
+              .filter((p: unknown) => p && typeof p === "object" && "mapel" in p)
+              .map((p: { mapel?: unknown; kelas?: unknown; auto?: unknown }) => ({
+                mapel: String(p.mapel || "").trim(),
+                kelas: Array.isArray(p.kelas)
+                  ? p.kelas.map((k) => String(k || "").trim()).filter(Boolean)
+                  : [],
+                auto: Boolean(p.auto),
+              }))
+          : undefined;
+
+        await syncGuruToMapelPengajar(userBaru._id, mapelFinal, {
+          kelasMengajar: kelasExplicit,
+          penugasanMapel: penugasanArr,
+          autoAssignMatchingKelas:
+            penugasanArr === undefined && kelasExplicit === undefined
+              ? autoAssignKelas !== false
+              : false,
+        });
+      }
+
+      if (waliKelasUntuk) {
+        const target = String(waliKelasUntuk).trim();
+        if (target) {
+          await Kelas.findOneAndUpdate(
+            target.match(/^[0-9a-fA-F]{24}$/) ? { _id: target } : { namaKelas: target },
+            { $set: { waliKelas: userBaru._id } }
+          );
+        }
+      }
+    }
+
+    const userTanpaPassword = userBaru.toObject() as unknown as Record<string, unknown>;
     delete userTanpaPassword.password;
 
     return Response.json(
-      { success: true, data: userTanpaPassword },
+      {
+        success: true,
+        data: userTanpaPassword,
+        meta: {
+          loginIdentifier: dupValue,
+          generatedPassword: passwordPlain,
+          createdKelas: createdKelasName,
+        },
+      },
       { status: 201 }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error(error);
-    return Response.json(
-      { success: false, message: error.message },
-      { status: 400 }
-    );
+    const message = error instanceof Error ? error.message : "Gagal mendaftarkan user";
+    return Response.json({ success: false, message }, { status: 400 });
   }
 }

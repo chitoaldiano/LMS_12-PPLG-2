@@ -9,6 +9,9 @@ import MapelPilihTambahModal from "@/components/MapelPilihTambahModal";
 import MapelPengajarDropdown from "@/components/MapelPengajarDropdown";
 import ProfilPanel from "@/components/ProfilPanel";
 import ImportUsersModal from "@/components/ImportUsersModal";
+import AdminSetupOtomatisModal from "@/components/AdminSetupOtomatisModal";
+import NaikKelasModal from "@/components/NaikKelasModal";
+import PenugasanGuruPerMapel from "@/components/PenugasanGuruPerMapel";
 import { JURUSAN_SEKOLAH } from "@/lib/mapelCatalog";
 import { verifyClientSession, logoutClient } from "@/lib/clientSession";
 import { RekapNilai, GuruPerKelas } from "@/components/Laporan";
@@ -199,9 +202,9 @@ function waktuRelatif(tanggal: string | Date | undefined | null): string {
 
 const NAV_ITEMS = [
   { key: "beranda", label: "Beranda", icon: Icon.beranda },
-  { key: "guru", label: "Guru", icon: Icon.guru },
   { key: "kelas", label: "Kelas & Siswa", icon: Icon.kelas },
   { key: "mapel", label: "Mata Pelajaran", icon: Icon.mapel },
+  { key: "guru", label: "Guru", icon: Icon.guru },
   { key: "pengumuman", label: "Pengumuman", icon: Icon.pengumuman },
   { key: "user", label: "User", icon: Icon.user },
   { key: "laporan", label: "Laporan", icon: Icon.laporan },
@@ -292,6 +295,13 @@ export default function AdminDashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpenAdmin, setSearchOpenAdmin] = useState(false);
   const [importRole, setImportRole] = useState<"siswa" | "guru" | null>(null);
+  const [showSetupOtomatis, setShowSetupOtomatis] = useState(false);
+  const [showNaikKelas, setShowNaikKelas] = useState(false);
+  const [guruStatusFilter, setGuruStatusFilter] = useState<"semua" | "Aktif" | "Tidak Aktif">("semua");
+  const [siswaStatusFilter, setSiswaStatusFilter] = useState<"semua" | "Aktif" | "Tidak Aktif">("semua");
+  const [editGuruPenugasan, setEditGuruPenugasan] = useState<
+    Record<string, { auto: boolean; kelas: string[] }>
+  >({});
 
   const [resetRequests, setResetRequests] = useState<PasswordResetRequestItem[]>([]);
   const [isLoadingReset, setIsLoadingReset] = useState(true);
@@ -610,6 +620,26 @@ export default function AdminDashboard() {
   function bukaEditUser(u: UserItem) {
     setFormEditError("");
     setUserDiedit(u);
+    if (u.role === "guru") {
+      const initPenugasan: Record<string, { auto: boolean; kelas: string[] }> = {};
+      for (const namaMapel of u.mataPelajaran || []) {
+        const mObj = mapelList.find(
+          (m) => m.nama.trim().toLowerCase() === namaMapel.trim().toLowerCase()
+        );
+        const entri = (mObj?.pengajar || []).find((p) => {
+          const gid = typeof p.guru === "object" && p.guru !== null ? p.guru._id : String(p.guru);
+          return gid === u._id;
+        });
+        const kelasArr = Array.isArray(entri?.kelas) ? entri.kelas : [];
+        initPenugasan[namaMapel] = {
+          auto: kelasArr.length === 0,
+          kelas: kelasArr,
+        };
+      }
+      setEditGuruPenugasan(initPenugasan);
+    } else {
+      setEditGuruPenugasan({});
+    }
     setFormEdit({
       nama: u.nama || "",
       username: u.username || "",
@@ -656,13 +686,21 @@ export default function AdminDashboard() {
         });
       }
       if (role === "guru") {
+        const mapelArr = String(formEdit.mataPelajaran || "")
+          .split(",")
+          .map((m) => m.trim())
+          .filter(Boolean);
+        const penugasanMapel = mapelArr.map((namaMapel) => {
+          const entry = editGuruPenugasan[namaMapel];
+          return entry
+            ? { mapel: namaMapel, kelas: entry.kelas, auto: entry.auto }
+            : { mapel: namaMapel, kelas: [], auto: true };
+        });
         Object.assign(payload, {
           email: formEdit.email,
           nip: formEdit.nip,
-          mataPelajaran: String(formEdit.mataPelajaran || "")
-            .split(",")
-            .map((m) => m.trim())
-            .filter(Boolean),
+          mataPelajaran: mapelArr,
+          penugasanMapel,
           noTelepon: formEdit.noTelepon,
           jenisKelamin: formEdit.jenisKelamin,
           alamat: formEdit.alamat,
@@ -694,6 +732,8 @@ export default function AdminDashboard() {
       setUserDiedit(null);
       setIsSubmittingEdit(false);
       muatUlangUser();
+      muatUlangMapel();
+      muatUlangKelas();
     } catch {
       setFormEditError("Tidak bisa terhubung ke server");
       setIsSubmittingEdit(false);
@@ -769,6 +809,8 @@ export default function AdminDashboard() {
       await fetch(`/api/users/${userDihapus._id}`, { method: "DELETE" });
       setUserDihapus(null);
       muatUlangUser();
+      muatUlangMapel();
+      muatUlangKelas();
     } catch {
       setUserDihapus(null);
     }
@@ -803,6 +845,30 @@ export default function AdminDashboard() {
   function guruPengampu(namaMapel: string): UserItem[] {
     return daftarGuru.filter((g) => (g.mataPelajaran || []).includes(namaMapel));
   }
+
+  function penugasanGuruDetail(guru: UserItem): Array<{ mapel: string; kelas: string[] }> {
+    const mapelNames = new Set<string>(guru.mataPelajaran || []);
+    const result: Array<{ mapel: string; kelas: string[] }> = [];
+
+    for (const m of mapelList) {
+      const entri = (m.pengajar || []).find((p) => {
+        const gid = typeof p.guru === "object" && p.guru !== null ? p.guru._id : String(p.guru);
+        return gid === guru._id;
+      });
+      if (entri || mapelNames.has(m.nama)) {
+        result.push({
+          mapel: m.nama,
+          kelas: Array.isArray(entri?.kelas) ? entri.kelas : [],
+        });
+        mapelNames.delete(m.nama);
+      }
+    }
+    for (const sisa of mapelNames) {
+      result.push({ mapel: sisa, kelas: [] });
+    }
+    return result;
+  }
+
   const daftarSiswa = users.filter((u) => u.role === "siswa");
   const daftarUserLain =
     userTab === "semua"
@@ -810,26 +876,30 @@ export default function AdminDashboard() {
       : users.filter((u) => u.role === userTab);
 
   const query = cariTeks.toLowerCase().trim();
-  const daftarGuruTampil = query
-    ? daftarGuru.filter(
-        (g) =>
-          g.nama.toLowerCase().includes(query) ||
-          (g.email && g.email.toLowerCase().includes(query)) ||
-          (g.nip && g.nip.toLowerCase().includes(query)) ||
-          (g.mataPelajaran && g.mataPelajaran.some((m) => m.toLowerCase().includes(query)))
-      )
-    : daftarGuru;
+  const daftarGuruTampil = daftarGuru.filter((g) => {
+    const st = g.status || "Aktif";
+    if (guruStatusFilter !== "semua" && st !== guruStatusFilter) return false;
+    if (!query) return true;
+    return (
+      g.nama.toLowerCase().includes(query) ||
+      (g.email && g.email.toLowerCase().includes(query)) ||
+      (g.nip && g.nip.toLowerCase().includes(query)) ||
+      (g.mataPelajaran && g.mataPelajaran.some((m) => m.toLowerCase().includes(query)))
+    );
+  });
 
-  const daftarSiswaTampil = query
-    ? daftarSiswa.filter(
-        (s) =>
-          s.nama.toLowerCase().includes(query) ||
-          (s.nis && s.nis.toLowerCase().includes(query)) ||
-          (s.nisn && s.nisn.toLowerCase().includes(query)) ||
-          (s.kelas && s.kelas.toLowerCase().includes(query)) ||
-          (s.jurusan && s.jurusan.toLowerCase().includes(query))
-      )
-    : daftarSiswa;
+  const daftarSiswaTampil = daftarSiswa.filter((s) => {
+    const st = s.status || "Aktif";
+    if (siswaStatusFilter !== "semua" && st !== siswaStatusFilter) return false;
+    if (!query) return true;
+    return (
+      s.nama.toLowerCase().includes(query) ||
+      (s.nis && s.nis.toLowerCase().includes(query)) ||
+      (s.nisn && s.nisn.toLowerCase().includes(query)) ||
+      (s.kelas && s.kelas.toLowerCase().includes(query)) ||
+      (s.jurusan && s.jurusan.toLowerCase().includes(query))
+    );
+  });
 
   const kelasListTampil = kelasList
     .filter((k) => {
@@ -1495,6 +1565,111 @@ export default function AdminDashboard() {
               <StatCard label="Total Mapel" value={mapelList.length} icon={Icon.mapel} onClick={() => setActiveNav("mapel")} />
             </div>
 
+            {/* Alur Terstruktur & Setup Otomatis */}
+            <section className="bg-white rounded-[22px] border border-[#F0DDE8] p-5 lg:p-6 shadow-[0_6px_24px_rgba(91,31,75,0.045)] mb-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                <div>
+                  <h2 className="font-bold text-[#542044]">Alur Terstruktur &amp; Aksi Cepat</h2>
+                  <p className="text-xs text-[#70415F] mt-0.5">
+                    Ikuti urutan 1 → 4 atau gunakan Setup Otomatis untuk mengisi struktur kelas &amp; mapel dalam 1 klik.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSetupOtomatis(true)}
+                    className="px-3.5 py-2 rounded-xl bg-[#5B1F4B] text-white text-xs font-bold hover:bg-[#D95A91] hover:text-[#5B1F4B] transition"
+                  >
+                    Setup Otomatis Kelas &amp; Mapel
+                  </button>
+                  <Link
+                    href="/admin/guru/tambah"
+                    className="px-3 py-2 rounded-xl border border-[#E8D5E1] text-xs font-semibold text-[#5B1F4B] hover:bg-[#FFF0F6] transition"
+                  >
+                    + Tambah Guru
+                  </Link>
+                  <Link
+                    href="/admin/siswa/tambah"
+                    className="px-3 py-2 rounded-xl border border-[#E8D5E1] text-xs font-semibold text-[#5B1F4B] hover:bg-[#FFF0F6] transition"
+                  >
+                    + Tambah Siswa
+                  </Link>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {[
+                  {
+                    step: "1",
+                    title: "Data Kelas",
+                    status: kelasList.length > 0 ? `${kelasList.length} kelas siap` : "Belum ada kelas",
+                    done: kelasList.length > 0,
+                    action: () => setActiveNav("kelas"),
+                    btnLabel: kelasList.length > 0 ? "Kelola Kelas" : "Buat Kelas",
+                  },
+                  {
+                    step: "2",
+                    title: "Mata Pelajaran",
+                    status: mapelList.length > 0 ? `${mapelList.length} mapel siap` : "Belum ada mapel",
+                    done: mapelList.length > 0,
+                    action: () => setActiveNav("mapel"),
+                    btnLabel: mapelList.length > 0 ? "Kelola Mapel" : "Pilih Mapel",
+                  },
+                  {
+                    step: "3",
+                    title: "Data Guru",
+                    status: jumlahPerRole.guru > 0 ? `${jumlahPerRole.guru} guru aktif` : "Belum ada guru",
+                    done: jumlahPerRole.guru > 0,
+                    action: () => setActiveNav("guru"),
+                    btnLabel: jumlahPerRole.guru > 0 ? "Lihat Guru" : "Tambah Guru",
+                  },
+                  {
+                    step: "4",
+                    title: "Data Siswa",
+                    status: jumlahPerRole.siswa > 0 ? `${jumlahPerRole.siswa} siswa` : "Belum ada siswa",
+                    done: jumlahPerRole.siswa > 0,
+                    action: () => setActiveNav("kelas"),
+                    btnLabel: jumlahPerRole.siswa > 0 ? "Lihat Siswa" : "Tambah Siswa",
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.step}
+                    className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2 ${
+                      item.done
+                        ? "border-emerald-200 bg-emerald-50/40"
+                        : "border-[#F0DDE8] bg-[#FFF9FC]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#5B1F4B] text-white text-xs font-bold">
+                        {item.step}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          item.done
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {item.done ? "Siap" : "Perlu Diisi"}
+                      </span>
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-[#542044]">{item.title}</p>
+                      <p className="text-xs text-[#70415F]">{item.status}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={item.action}
+                      className="text-left text-xs font-bold text-[#8B3569] hover:text-[#D95A91] transition"
+                    >
+                      {item.btnLabel} &rarr;
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+
             {/* Distribusi pengguna */}
             <div className="grid grid-cols-1 mb-4">
               <section className="bg-white rounded-[22px] border border-[#F0DDE8] p-5 lg:p-6 shadow-[0_6px_24px_rgba(91,31,75,0.045)]">
@@ -1619,49 +1794,99 @@ export default function AdminDashboard() {
             tambahHref="/admin/guru/tambah"
             tambahLabel="+ Tambah Guru"
             extraAction={
-              <button
-                type="button"
-                onClick={() => setImportRole("guru")}
-                className="px-3.5 py-2 rounded-lg border border-[#E8D5E1] text-[#5B1F4B] text-sm font-medium hover:bg-[#FFF0F6] transition"
-              >
-                Import CSV / Excel
-              </button>
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  value={guruStatusFilter}
+                  onChange={(e) => setGuruStatusFilter(e.target.value as "semua" | "Aktif" | "Tidak Aktif")}
+                  aria-label="Filter status guru"
+                  className="px-3 py-2 rounded-lg border border-[#E8D5E1] bg-white text-xs font-semibold text-[#5B1F4B]"
+                >
+                  <option value="semua">Semua Status</option>
+                  <option value="Aktif">Aktif</option>
+                  <option value="Tidak Aktif">Tidak Aktif</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setImportRole("guru")}
+                  className="px-3.5 py-2 rounded-lg border border-[#E8D5E1] text-[#5B1F4B] text-sm font-medium hover:bg-[#FFF0F6] transition"
+                >
+                  Import CSV / Excel
+                </button>
+              </div>
             }
           >
             {isLoading ? (
               <SkeletonTable />
             ) : daftarGuruTampil.length === 0 ? (
-              <Placeholder text={cariTeks ? `Tidak ada guru yang cocok dengan "${cariTeks}".` : 'Belum ada guru. Klik "+ Tambah Guru" untuk mulai.'} />
+              <Placeholder text={cariTeks || guruStatusFilter !== "semua" ? "Tidak ada guru yang cocok dengan filter." : 'Belum ada guru. Klik "+ Tambah Guru" untuk mulai.'} />
             ) : (
-              <div className="w-full overflow-x-auto"><table className="w-full min-w-[720px] text-sm">
+              <div className="w-full overflow-x-auto"><table className="w-full min-w-[780px] text-sm">
                 <thead>
                   <tr className="text-left text-[#B99EAF] border-b border-[#F0DDE8]">
                     <th className="px-6 py-3 font-medium">Nama</th>
                     <th className="px-6 py-3 font-medium">Email (Login)</th>
-                    <th className="px-6 py-3 font-medium">NIP</th>
-                    <th className="px-6 py-3 font-medium">Mata Pelajaran</th>
+                    <th className="px-6 py-3 font-medium">Mata Pelajaran &amp; Kelas Mengajar</th>
+                    <th className="px-6 py-3 font-medium">Status</th>
                     <th className="px-6 py-3 font-medium text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {daftarGuruTampil.map((u) => (
-                    <tr key={u._id} className="border-b border-[#F8EDF3] last:border-0 hover:bg-[#FFF9FC] transition">
-                      <td className="px-6 py-3.5 text-[#4C3447] font-medium">{u.nama}</td>
-                      <td className="px-6 py-3.5 text-[#8A7182]">{u.email || "-"}</td>
-                      <td className="px-6 py-3.5 text-[#8A7182]">{u.nip || "-"}</td>
-                      <td className="px-6 py-3.5 text-[#8A7182]">{u.mataPelajaran?.join(", ") || "-"}</td>
-                      <td className="px-6 py-3.5 text-right">
-                        <div className="flex items-center justify-end gap-3">
-                          <button onClick={() => bukaEditUser(u)} className="text-xs font-medium text-[#5B1F4B] hover:text-[#D95A91]">
-                            Edit
-                          </button>
-                          <button onClick={() => setUserDihapus(u)} className="text-xs font-medium text-red-600 hover:text-red-700">
-                            Hapus
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                  {daftarGuruTampil.map((u) => {
+                    const penugasanList = penugasanGuruDetail(u);
+                    const statusGuru = u.status || "Aktif";
+                    return (
+                      <tr key={u._id} className="border-b border-[#F8EDF3] last:border-0 hover:bg-[#FFF9FC] transition">
+                        <td className="px-6 py-3.5 text-[#4C3447] font-medium align-top">
+                          <div>{u.nama}</div>
+                          {u.nip && <div className="text-[11px] text-[#B99EAF]">NIP: {u.nip}</div>}
+                        </td>
+                        <td className="px-6 py-3.5 text-[#8A7182] align-top">{u.email || "-"}</td>
+                        <td className="px-6 py-3.5 text-xs text-[#8A7182] align-top">
+                          {penugasanList.length === 0 ? (
+                            <span className="text-[#B99EAF]">Belum ada mapel</span>
+                          ) : (
+                            <div className="space-y-1.5">
+                              {penugasanList.map((item) => (
+                                <div key={item.mapel} className="flex flex-wrap items-center gap-1.5">
+                                  <span className="px-2 py-0.5 rounded-md bg-[#FCEAF2] text-[#5B1F4B] font-semibold">
+                                    {item.mapel}
+                                  </span>
+                                  <span className="text-[11px] text-[#8A7182]">
+                                    {item.kelas.length > 0
+                                      ? item.kelas.length <= 4
+                                        ? `→ ${item.kelas.join(", ")}`
+                                        : `→ ${item.kelas.slice(0, 3).join(", ")} +${item.kelas.length - 3} kelas`
+                                      : "→ Belum diatur kelasnya"}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-6 py-3.5 align-top">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                              statusGuru === "Aktif"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-gray-100 text-gray-600"
+                            }`}
+                          >
+                            {statusGuru}
+                          </span>
+                        </td>
+                        <td className="px-6 py-3.5 text-right">
+                          <div className="flex items-center justify-end gap-3">
+                            <button onClick={() => bukaEditUser(u)} className="text-xs font-medium text-[#5B1F4B] hover:text-[#D95A91]">
+                              Edit
+                            </button>
+                            <button onClick={() => setUserDihapus(u)} className="text-xs font-medium text-red-600 hover:text-red-700">
+                              Hapus
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table></div>
             )}
@@ -1685,6 +1910,13 @@ export default function AdminDashboard() {
                 </p>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setShowNaikKelas(true)}
+                  className="px-3.5 py-2 rounded-lg border border-[#E8D5E1] text-[#5B1F4B] text-sm font-medium hover:bg-[#FFF0F6] transition"
+                >
+                  Naik / Pindah Kelas
+                </button>
                 <button
                   type="button"
                   onClick={() => setImportRole("siswa")}
@@ -1736,21 +1968,33 @@ export default function AdminDashboard() {
                   </button>
                 ))}
               </div>
-              {daftarJurusanKelas.length > 0 && (
+              <div className="flex items-center gap-2 flex-wrap">
                 <select
-                  value={kelasJurusanFilter}
-                  onChange={(e) => {
-                    setKelasJurusanFilter(e.target.value);
-                  }}
-                  aria-label="Filter jurusan kelas"
+                  value={siswaStatusFilter}
+                  onChange={(e) => setSiswaStatusFilter(e.target.value as "semua" | "Aktif" | "Tidak Aktif")}
+                  aria-label="Filter status siswa"
                   className="px-3 py-1.5 rounded-lg border border-[#E8D5E1] bg-white text-xs font-medium text-[#5B1F4B] focus:outline-none focus:ring-2 focus:ring-[#D95A91]"
                 >
-                  <option value="semua">Semua Jurusan</option>
-                  {daftarJurusanKelas.map((j) => (
-                    <option key={j} value={j}>{j}</option>
-                  ))}
+                  <option value="semua">Semua Status</option>
+                  <option value="Aktif">Siswa Aktif</option>
+                  <option value="Tidak Aktif">Tidak Aktif</option>
                 </select>
-              )}
+                {daftarJurusanKelas.length > 0 && (
+                  <select
+                    value={kelasJurusanFilter}
+                    onChange={(e) => {
+                      setKelasJurusanFilter(e.target.value);
+                    }}
+                    aria-label="Filter jurusan kelas"
+                    className="px-3 py-1.5 rounded-lg border border-[#E8D5E1] bg-white text-xs font-medium text-[#5B1F4B] focus:outline-none focus:ring-2 focus:ring-[#D95A91]"
+                  >
+                    <option value="semua">Semua Jurusan</option>
+                    {daftarJurusanKelas.map((j) => (
+                      <option key={j} value={j}>{j}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
             </div>
 
             {isLoading || isLoadingKelas ? (
@@ -1991,11 +2235,14 @@ export default function AdminDashboard() {
                             <th className="px-6 py-3 font-medium">NISN (Login)</th>
                             <th className="px-6 py-3 font-medium">Kelas</th>
                             <th className="px-6 py-3 font-medium">Jurusan</th>
+                            <th className="px-6 py-3 font-medium">Status</th>
                             <th className="px-6 py-3 font-medium text-right">Aksi</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {siswaKelasTerpilih.map((u, idx) => (
+                          {siswaKelasTerpilih.map((u, idx) => {
+                            const statusSiswa = u.status || "Aktif";
+                            return (
                             <tr key={u._id} className="border-b border-[#F8EDF3] last:border-0 hover:bg-[#FFF9FC] transition">
                               <td className="px-6 py-3.5 text-[#B99EAF] tabular-nums">{idx + 1}</td>
                               <td className="px-6 py-3.5 text-[#4C3447] font-medium">{u.nama}</td>
@@ -2003,6 +2250,17 @@ export default function AdminDashboard() {
                               <td className="px-6 py-3.5 text-[#8A7182]">{u.nisn || "-"}</td>
                               <td className="px-6 py-3.5 text-[#8A7182]">{u.kelas || "-"}</td>
                               <td className="px-6 py-3.5 text-[#8A7182]">{u.jurusan || "-"}</td>
+                              <td className="px-6 py-3.5">
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                    statusSiswa === "Aktif"
+                                      ? "bg-emerald-50 text-emerald-700"
+                                      : "bg-gray-100 text-gray-600"
+                                  }`}
+                                >
+                                  {statusSiswa}
+                                </span>
+                              </td>
                               <td className="px-6 py-3.5 text-right">
                                 <div className="flex items-center justify-end gap-3">
                                   <button onClick={() => bukaEditUser(u)} className="text-xs font-medium text-[#5B1F4B] hover:text-[#D95A91]">
@@ -2014,7 +2272,8 @@ export default function AdminDashboard() {
                                 </div>
                               </td>
                             </tr>
-                          ))}
+                          );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -2653,7 +2912,7 @@ export default function AdminDashboard() {
       {/* Modal Edit User (guru / siswa / admin / kepsek / kurikulum) */}
       {userDiedit && (
         <div className="fixed inset-0 bg-[#32112B]/45 flex items-center justify-center px-4 z-50">
-          <div className="bg-white rounded-2xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
+          <div className={`bg-white rounded-2xl w-full ${userDiedit.role === "guru" ? "max-w-2xl" : "max-w-lg"} p-6 max-h-[90vh] overflow-y-auto`}>
             <div className="flex items-center justify-between mb-5">
               <h3 className="font-semibold text-[#5B1F4B] text-lg">Edit {ROLE_LABEL[userDiedit.role] || "User"}</h3>
               <button onClick={() => setUserDiedit(null)} className="text-[#B99EAF] hover:text-[#8A7182] text-xl leading-none">
@@ -2749,6 +3008,18 @@ export default function AdminDashboard() {
                       onChange={(v) => setFormEdit({ ...formEdit, mataPelajaran: v })}
                       daftar={mapelList.map((m) => m.nama)}
                       items={mapelList}
+                    />
+                  </Field>
+                  <Field label="Kelas Mengajar per Mapel">
+                    <PenugasanGuruPerMapel
+                      selectedMapelNames={String(formEdit.mataPelajaran || "")
+                        .split(",")
+                        .map((s) => s.trim())
+                        .filter(Boolean)}
+                      mapelList={mapelList}
+                      kelasList={kelasList}
+                      value={editGuruPenugasan}
+                      onChange={setEditGuruPenugasan}
                     />
                   </Field>
                 </>
@@ -3134,7 +3405,38 @@ export default function AdminDashboard() {
         <ImportUsersModal
           role={importRole}
           onClose={() => setImportRole(null)}
-          onSuccess={() => muatUlangUser()}
+          onSuccess={() => {
+            muatUlangUser();
+            muatUlangKelas();
+            muatUlangMapel();
+          }}
+        />
+      )}
+
+      {/* Modal Setup Otomatis Sekolah */}
+      {showSetupOtomatis && (
+        <AdminSetupOtomatisModal
+          kelasCount={kelasList.length}
+          mapelCount={mapelList.length}
+          onClose={() => setShowSetupOtomatis(false)}
+          onSuccess={() => {
+            muatUlangKelas();
+            muatUlangMapel();
+          }}
+        />
+      )}
+
+      {/* Modal Naik Kelas / Pindah Kelas Siswa */}
+      {showNaikKelas && (
+        <NaikKelasModal
+          kelasList={kelasList}
+          siswaList={daftarSiswa}
+          initialKelas={kelasSelectedObj?.namaKelas}
+          onClose={() => setShowNaikKelas(false)}
+          onSuccess={() => {
+            muatUlangUser();
+            muatUlangKelas();
+          }}
         />
       )}
     </div>
